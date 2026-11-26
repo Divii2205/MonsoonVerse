@@ -1,0 +1,7 @@
+# Dashboard only (separate from the server)
+streamlit>=1.50
+plotly
+requests
+numpy
+xarray
+netCDF4

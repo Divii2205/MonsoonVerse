@@ -7,7 +7,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 RUN pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple torch
 COPY requirements.txt requirements-dev.txt /tmp/req/
 RUN pip install -r /tmp/req/requirements-dev.txt
+COPY dashboard/requirements.txt /tmp/req/dashboard.txt
+RUN pip install -r /tmp/req/dashboard.txt
 
 WORKDIR /work
-EXPOSE 8000
+EXPOSE 8000 8501
 CMD ["python", "serve.py", "--port", "8000"]
