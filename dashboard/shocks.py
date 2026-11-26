@@ -8,8 +8,8 @@ from .geo import BOX_ARABIAN_SEA, BOX_BAY_OF_BENGAL, LAT, LON, box_mask
 CH = {"t2m": 0, "tp": 1, "u10": 2, "v10": 3, "msl": 4, "tcwv": 5}
 
 PRESETS = {
-    "Warm Bay of Bengal (judges' shock)": "warm_ocean",
-    "Monsoon stall: weaker Arabian Sea winds (judges' shock)": "monsoon_stall",
+    "Warm Bay of Bengal (benchmark)": "warm_ocean",
+    "Monsoon stall: weaker Arabian Sea winds (benchmark)": "monsoon_stall",
     "Rajasthan heat dome (+3 °C)": "heat_dome",
     "Gangetic moisture surge (+10 kg/m²)": "moisture_surge",
     "Bay of Bengal depression (−5 hPa)": "depression",

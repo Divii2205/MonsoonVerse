@@ -2,7 +2,7 @@
 # The repo is mounted at /work and its parent folder (holds kit_release/ and cache/, outside the repo) at /data.
 #
 #   .\scripts\dock.ps1 python -m train.prepare_data
-#   .\scripts\dock.ps1 python -m eval.local_judge --model dap
+#   .\scripts\dock.ps1 python -m eval.benchmark --model dap
 #   .\scripts\dock.ps1 python -m pytest -q
 param([Parameter(ValueFromRemainingArguments = $true)] [string[]] $Cmd)
 

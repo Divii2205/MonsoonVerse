@@ -1,0 +1,20 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10", cache: pip }
+      - name: Install (CPU PyTorch, server, eval tools and the organisers' kit)
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple torch
+          pip install -r requirements-dev.txt
+      - name: Unit tests (contract, causality cone, repo scan)
+        run: python -m pytest -q tests
+      - name: Server starts and answers the validator
+        run: |
+          python serve.py --port 8000 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          python -m monsoon_r1.schema_validator http://localhost:8000

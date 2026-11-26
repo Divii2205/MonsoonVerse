@@ -1,6 +1,6 @@
 # Experiment log
 
-One row per local-judge run (appended automatically by `python -m eval.local_judge`). Score is the estimated automatic part out of 70.
+One row per local-judge run (appended automatically by `python -m eval.benchmark`). Score is the estimated automatic part out of 70.
 
 | when | model | split | total/70 | RMSE/30 | CSI/15 | blur/10 | shocks/15 | mean SS | mean CSI skill | beats persistence d4 |
 |---|---|---|---|---|---|---|---|---|---|---|

@@ -1,12 +1,12 @@
-"""Local replica of the Round 1 judge, built on the organisers' own scoring functions (monsoon_r1.scoring).
+"""Offline benchmark of the simulator, built on the official scoring functions (monsoon_r1.scoring).
 
 Scores any forecaster f(init_states, doy_sincos, steps, perturbation) -> [steps,6,32,36] on held-out years:
   forecast skill (RMSE 30 + heavy-rain CSI 15), anti-blur (10), shock causality (15)  => estimated 70 automatic points.
 Repo (15) and brief (15) are not included.
 
 Usage:
-  python -m eval.local_judge --model persistence|climatology|dap [--split dev]
-  python -m eval.local_judge --model server        (calls a running server; URL and route from eval/config.json)
+  python -m eval.benchmark --model persistence|climatology|dap [--split dev]
+  python -m eval.benchmark --model server        (calls a running server; URL and route from eval/config.json)
 """
 from __future__ import annotations
 

@@ -8,14 +8,18 @@ import numpy as np
 LAT = np.arange(6.5, 37.5 + 1e-9, 1.0)
 LON = np.arange(65.5, 100.5 + 1e-9, 1.0)
 
+# colour scales chosen for the subject: rain runs from dry paper to monsoon teal to storm indigo
+RAIN = [[0, "#F7FAFB"], [0.08, "#CFE6E4"], [0.25, "#7FC1C0"], [0.5, "#1E8C94"], [0.75, "#24578F"], [1, "#2A1E6B"]]
+DIVERGING = [[0, "#1F4E8C"], [0.25, "#8DB3D9"], [0.5, "#F7F7F5"], [0.75, "#E59A7A"], [1, "#A7262E"]]
+
 # index, label, display unit, physical -> display conversion, colour scale
 VARS = {
-    "Rain": (1, "mm/day", lambda x: x, "Blues"),
-    "Temperature (2 m)": (0, "°C", lambda x: x - 273.15, "RdYlBu_r"),
-    "Moisture (column water vapour)": (5, "kg/m²", lambda x: x, "YlGnBu"),
-    "Pressure (sea level)": (4, "hPa", lambda x: x / 100.0, "Viridis"),
-    "Wind east-west (u10)": (2, "m/s", lambda x: x, "RdBu_r"),
-    "Wind north-south (v10)": (3, "m/s", lambda x: x, "RdBu_r"),
+    "Rain": (1, "mm/day", lambda x: x, RAIN),
+    "Temperature": (0, "°C", lambda x: x - 273.15, "RdYlBu_r"),
+    "Moisture": (5, "kg/m²", lambda x: x, "YlGnBu"),
+    "Pressure": (4, "hPa", lambda x: x / 100.0, "Cividis"),
+    "Wind, east–west": (2, "m/s", lambda x: x, DIVERGING),
+    "Wind, north–south": (3, "m/s", lambda x: x, DIVERGING),
 }
 CHANNEL_NAMES = ["t2m", "tp", "u10", "v10", "msl", "tcwv"]
 
@@ -63,6 +67,16 @@ def clim_slot(doy: float) -> int:
 def future_slots(sc, steps):
     d0 = doy_from_sincos(*sc)
     return [clim_slot(d0 + k) for k in range(1, steps + 1)]
+
+
+def month_of(doy: float) -> int:
+    """1..12 for a day of year (non-leap numbering)."""
+    d = int(round(doy)) % 365 or 365
+    for m, n in enumerate([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], 1):
+        if d <= n:
+            return m
+        d -= n
+    return 12
 
 
 def day_label(doy: float) -> str:

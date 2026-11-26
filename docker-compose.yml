@@ -1,0 +1,21 @@
+# One command for the whole product:  docker compose up --build   ->  app on http://localhost:8501
+services:
+  api:
+    build: { context: ., dockerfile: docker/Dockerfile.app }
+    image: monsoonverse:latest
+    ports: ["8000:8000"]
+    restart: unless-stopped
+  dashboard:
+    build: { context: ., dockerfile: docker/Dockerfile.app }
+    image: monsoonverse:latest
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      SIM_URL: http://api:8000
+    command: ["python", "-m", "web.app", "--port", "8501"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/api/meta', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+    ports: ["8501:8501"]
+    restart: unless-stopped

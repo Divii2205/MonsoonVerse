@@ -1,0 +1,36 @@
+# MonsoonVerse dashboard theme (read by `streamlit run` from the repo root)
+[server]
+enableStaticServing = true          # serves dashboard/static/ (bundled font, works offline)
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#0B6E79"            # monsoon teal
+backgroundColor = "#F5F7F8"         # cool paper
+secondaryBackgroundColor = "#E8EEF1"
+textColor = "#13233A"               # cloud ink
+linkColor = "#0B6E79"
+borderColor = "#D5DDE3"
+showWidgetBorder = true
+baseRadius = "6px"
+font = "Hanken Grotesk, sans-serif"
+headingFont = "Hanken Grotesk, sans-serif"
+baseFontSize = 15
+dataframeHeaderBackgroundColor = "#E8EEF1"
+
+[[theme.fontFaces]]
+family = "Hanken Grotesk"
+url = "app/static/fonts/HankenGrotesk.ttf"
+weight = "100 900"
+
+[theme.sidebar]
+backgroundColor = "#13233A"
+secondaryBackgroundColor = "#1E3350"
+textColor = "#E6EDF2"
+borderColor = "#2C4466"

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MonsoonVerse</title>
+<meta name="description" content="A digital twin of India's daily weather: simulate the days ahead, change the weather, see the impact.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230B1624'/%3E%3Cpath d='M7 18c3-5 6-5 9 0s6 5 9 0' stroke='%2335C2B4' stroke-width='2.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app" class="booting">
+
+  <!-- top bar -->
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="MonsoonVerse">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" class="brand-disc"/><path d="M7 18c3-5 6-5 9 0s6 5 9 0" class="brand-wave"/></svg>
+      <span>MonsoonVerse</span>
+    </a>
+    <nav class="modes" role="tablist" aria-label="Workspace" data-tour="modes">
+      <button role="tab" data-mode="simulate" aria-selected="true">Simulate</button>
+      <button role="tab" data-mode="impact">Impact</button>
+      <button role="tab" data-mode="confidence">Confidence</button>
+      <button role="tab" data-mode="validation">Validation</button>
+      <span class="mode-ink" aria-hidden="true"></span>
+    </nav>
+    <div class="top-right">
+      <span class="status" id="status" data-tour="status"><i></i><b>Connecting…</b></span>
+      <button class="ghost" id="tour-btn" type="button">Take the tour</button>
+    </div>
+  </header>
+
+  <!-- left: scenario controls -->
+  <aside class="rail left" aria-label="Scenario">
+    <section class="block" data-tour="start">
+      <h2>Starting weather</h2>
+      <p class="hint">Real days from 2020 and 2021. The simulator reads the 3 days up to this date.</p>
+      <div class="cases" id="cases" role="listbox" aria-label="Starting day"></div>
+    </section>
+
+    <section class="block" data-tour="horizon">
+      <div class="row-between"><h2>Horizon</h2><output id="steps-out">10 days</output></div>
+      <input type="range" id="steps" min="5" max="30" step="1" value="10" aria-label="Days to simulate">
+    </section>
+
+    <section class="block mode-only simulate impact" data-tour="whatif">
+      <div class="row-between"><h2>Scenario</h2><button class="link" id="clear-shock" type="button" hidden>Clear</button></div>
+      <p class="hint">Change the starting conditions and compare the result with the baseline forecast.</p>
+      <div class="presets" id="presets"></div>
+      <div class="custom" id="custom" hidden>
+        <p class="hint strong">Click the map to place your change.</p>
+        <label>Variable
+          <select id="c-var">
+            <option value="t2m">Temperature (°C)</option><option value="tcwv">Moisture (kg/m²)</option>
+            <option value="msl">Pressure (hPa)</option><option value="u10">Wind, east–west (m/s)</option>
+            <option value="v10">Wind, north–south (m/s)</option><option value="tp">Rain (mm/day)</option>
+          </select></label>
+        <label>Amount <output id="c-amt-out">+3</output>
+          <input type="range" id="c-amt" min="-10" max="10" step="0.5" value="3"></label>
+        <label>Radius <output id="c-rad-out">3.0° (≈330 km)</output>
+          <input type="range" id="c-rad" min="1" max="8" step="0.5" value="3"></label>
+      </div>
+      <label class="strength" id="strength-wrap" hidden>Strength <output id="strength-out">100%</output>
+        <input type="range" id="strength" min="0.25" max="2" step="0.25" value="1"></label>
+      <button class="primary" id="run" type="button" data-tour="run" disabled>
+        <span>Run scenario</span><i class="progress"></i></button>
+    </section>
+
+    <section class="block mode-only confidence">
+      <h2>Ensemble</h2>
+      <p class="hint">Many simulations from slightly nudged starting weather. Where they disagree, the forecast is uncertain.</p>
+      <label>Simulations <output id="members-out">20</output>
+        <input type="range" id="members" min="5" max="50" step="5" value="20"></label>
+      <label>Nudge size <output id="amp-out">0.20</output>
+        <input type="range" id="amp" min="0.05" max="0.5" step="0.05" value="0.2"></label>
+      <button class="primary" id="run-ens" type="button"><span>Run ensemble</span><i class="progress"></i></button>
+    </section>
+
+    <section class="block mode-only validation">
+      <h2>Physics check</h2>
+      <p class="hint">11 tests: each applies a change and checks the response goes the physically expected way.</p>
+      <button class="primary" id="run-phys" type="button"><span>Run the 11 tests</span><i class="progress"></i></button>
+    </section>
+  </aside>
+
+  <!-- centre: the map stage -->
+  <main class="stage" id="stage" aria-label="Map of India">
+    <div class="stage-top">
+      <div class="layers" id="layers" role="radiogroup" aria-label="Layer" data-tour="layers"></div>
+      <div class="views" id="views" role="radiogroup" aria-label="View" data-tour="views">
+        <button data-view="normal" aria-checked="true">Baseline</button>
+        <button data-view="whatif" disabled>Scenario</button>
+        <button data-view="diff" disabled>Difference</button>
+        <button data-view="swipe" disabled>Swipe</button>
+      </div>
+    </div>
+    <div class="map-wrap" id="map-wrap" data-tour="map">
+      <canvas id="field" aria-hidden="true"></canvas>
+      <canvas id="flow" aria-hidden="true"></canvas>
+      <svg id="overlay" aria-hidden="true"></svg>
+      <div class="swipe-handle" id="swipe" hidden><span>Baseline</span><b></b><span>Scenario</span></div>
+      <div class="day-badge" id="day-badge"><b>Day 1</b><span></span></div>
+      <div class="tooltip" id="tip" hidden></div>
+      <div class="empty" id="empty" hidden></div>
+    </div>
+    <div class="stage-bottom">
+      <div class="legend" id="legend"></div>
+      <label class="toggle"><input type="checkbox" id="flow-toggle" checked><span></span>Wind flow</label>
+    </div>
+  </main>
+
+  <!-- right: readout -->
+  <aside class="rail right" aria-label="Readout" data-tour="readout">
+    <div id="readout"></div>
+  </aside>
+
+  <!-- bottom: timeline -->
+  <footer class="timeline" data-tour="timeline">
+    <button class="play" id="play" type="button" aria-label="Play"><svg viewBox="0 0 24 24"><path class="i-play" d="M8 5v14l11-7z"/><path class="i-pause" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+    <div class="track" id="track"><div class="bars" id="bars"></div><div class="playhead" id="playhead"><i></i></div></div>
+    <div class="tl-meta"><b id="tl-day">Day 1</b><span id="tl-date"></span></div>
+  </footer>
+
+  <!-- tour -->
+  <div class="tour" id="tour" hidden>
+    <div class="tour-hole" id="tour-hole"></div>
+    <div class="tour-card" id="tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+      <i class="tour-arrow"></i>
+      <p class="tour-step" id="tour-step"></p>
+      <h3 id="tour-title"></h3>
+      <div id="tour-body"></div>
+      <div class="tour-actions">
+        <button class="link" id="tour-skip" type="button">Skip tour</button>
+        <span></span>
+        <button class="ghost" id="tour-back" type="button">Back</button>
+        <button class="primary small" id="tour-next" type="button">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

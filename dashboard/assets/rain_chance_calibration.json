@@ -1,0 +1,25 @@
+{
+ "nudge": 0.2,
+ "edges": [
+  0,
+  0.05,
+  0.15,
+  0.3,
+  0.45,
+  0.6,
+  0.75,
+  0.9,
+  1.0001
+ ],
+ "observed": [
+  0.0349,
+  0.1718,
+  0.1767,
+  0.2181,
+  0.256,
+  0.2828,
+  0.2864,
+  0.4626
+ ],
+ "note": "raw ensemble fraction (rain > 10 mm/day, days 3-8) -> observed frequency, fitted on half of 2021"
+}
