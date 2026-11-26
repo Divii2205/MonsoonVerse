@@ -95,7 +95,10 @@ def spread_numbers(d, box, std):
     out_e = np.array([e[k][~near].sum() for k in range(len(e))])
     late = out_e[3:8].mean()
     peak = max(e.sum(axis=(1, 2)).max(), 1e-12)
-    return {"grow": float(late / max(1.5 * out_e[0], 1e-12)), "reach": float(late / (0.02 * peak))}
+    z = np.abs(d / std[None, :, None, None])
+    worst = np.unravel_index(z.argmax(), z.shape)
+    return {"grow": float(late / max(1.5 * out_e[0], 1e-12)), "reach": float(late / (0.02 * peak)),
+            "max_z": float(z.max()), "max_z_where": f"day{worst[0] + 1}/{['t2m', 'tp', 'u10', 'v10', 'msl', 'tcwv'][worst[1]]}"}
 
 
 def judge_shocks(f, data, dates, t, std, steps=10):
@@ -114,11 +117,12 @@ def judge_shocks(f, data, dates, t, std, steps=10):
     return {"t": int(t), "date": int(dates[t]), "checks": res, "null_ok": null_ok, "points": pts}
 
 
-def run(f, split="dev", label="model", quiet=False) -> dict:
+def run(f, split="dev", label="model", quiet=False, years=None) -> dict:
     cfg = config()
     data, dates, static = load_cache()
     clim = np.load(cache_dir() / "clim_dev.npy") if split == "dev" else np.load(WEIGHTS / "climatology.npy")
-    years = cfg["splits"]["dev"]["holdout"] if split == "dev" else cfg["splits"]["final"]["calib"]
+    if years is None:
+        years = cfg["splits"]["dev"]["holdout"] if split == "dev" else cfg["splits"]["final"]["calib"]
     clim_days = clim[[_doy_index(to_date(d)) for d in dates]]
     wins = W.select(data, dates, static, clim_days, years)
     std = grader_std()
@@ -173,7 +177,7 @@ def report(s, per_cat, ratios, d4, shocks):
         line = f"  {sh['date']}  pts={sh['points']:.2f}  null_ok={sh['null_ok']}"
         for k, r in sh["checks"].items():
             line += (f" | {k}: nz={r['nonzero']} loc={r['localized']}({_f(r.get('near_frac_day1'),2)}) "
-                     f"prop={r['propagates']}(grow {_f(r['grow'],2)} reach {_f(r['reach'],2)}) stable={r['stable']}")
+                     f"prop={r['propagates']}(grow {_f(r['grow'],2)} reach {_f(r['reach'],2)}) stable={r['stable']}(max {_f(r['max_z'],1)} std {r['max_z_where']})")
         print(line)
     ms = [r["ms"] for rs in per_cat.values() for r in rs]
     print(f"\nlatency per 10-step call: median {np.median(ms):.1f} ms, max {np.max(ms):.1f} ms")
@@ -186,7 +190,9 @@ def main():
     ap.add_argument("--ckpt", default="weights/twin.pt", help="checkpoint for --model twin")
     ap.add_argument("--calib", default=None, help="calibration.json for --model twin (default: none)")
     ap.add_argument("--shock-all-days", action="store_true", help="twin: apply shocks to all 3 input days")
+    ap.add_argument("--years", default=None, help="evaluate on other years, e.g. 2015-2016 (default: the split's holdout)")
     a = ap.parse_args()
+    years = None if a.years is None else [int(y) for y in a.years.split("-")][:2] * (1 if "-" in a.years else 2)
     label = a.model
     if a.model == "twin":
         from monsoonverse.twin import NeuralTwin
@@ -211,7 +217,9 @@ def main():
         f = m.simulate
     elif a.model == "server":
         f = make_server_model()
-    s = run(f, a.split, label)
+    if years is not None:
+        label += f"@{years[0]}-{years[1]}"
+    s = run(f, a.split, label, years=years)
     try:
         fh = open(REPO / "docs" / "EXPERIMENTS.md", "a", encoding="utf-8")
     except OSError:
