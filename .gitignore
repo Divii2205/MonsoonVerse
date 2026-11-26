@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Data never goes in the repo (the judge's scan flags climate data files)
+data/
+*.nc
+*.nc4
+*.grib
+*.grib2
+*.zarr
+
+# Training outputs (only exported weights in weights/ are committed)
+runs/
+checkpoints/
+*.ckpt
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

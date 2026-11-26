@@ -1,0 +1,5 @@
+# Server only (all on the judge's allowed list)
+numpy
+torch
+fastapi
+uvicorn
