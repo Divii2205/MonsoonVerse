@@ -28,6 +28,12 @@ def slots_for_rollout(sin_v: float, cos_v: float, steps: int) -> list:
     return [clim_slot(d0 + k) for k in range(steps + 1)]
 
 
+def slot_sincos(slot: int) -> tuple:
+    """Seasonal phase of a climatology slot (used as a model input; identical in training and serving)."""
+    doy = slot + 1 if slot <= 58 else (59.5 if slot == 59 else float(slot))
+    return sincos(doy)
+
+
 def sincos(doy: float) -> tuple:
     """Encode a day of year the same way the contract does."""
     a = 2.0 * math.pi * doy / YEAR_DAYS

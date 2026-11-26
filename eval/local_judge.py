@@ -87,6 +87,17 @@ def judge_window(f, data, dates, clim, t, steps=10):
             "var_ratio": S.variance_ratio(pred[7], truth[7]), "pred": pred}
 
 
+def spread_numbers(d, box, std):
+    """The two numbers behind the kit's 'propagates' check (pass needs both > 1):
+    grow = mean outside energy days 4-8 / (1.5 x day-1 outside energy); reach = same / (2% of peak total energy)."""
+    e = ((d / std[None, :, None, None]) ** 2).sum(axis=1)
+    near = S.near_mask(box)
+    out_e = np.array([e[k][~near].sum() for k in range(len(e))])
+    late = out_e[3:8].mean()
+    peak = max(e.sum(axis=(1, 2)).max(), 1e-12)
+    return {"grow": float(late / max(1.5 * out_e[0], 1e-12)), "reach": float(late / (0.02 * peak))}
+
+
 def judge_shocks(f, data, dates, t, std, steps=10):
     init = data[t - 2:t + 1]
     sc = doy_sincos_of(dates[t])
@@ -96,6 +107,7 @@ def judge_shocks(f, data, dates, t, std, steps=10):
         pert = S.make_shock(name, init[-1], std)
         shock = np.asarray(f(init, sc, steps, pert), "f4")
         res[name] = S.causality_checks(base, shock, box, std)
+        res[name].update(spread_numbers(shock - base, box, std))
     null = np.asarray(f(init, sc, steps, S.make_shock("null", init[-1], std)), "f4")
     null_ok = S.null_consistent(base, null, std)
     pts = S.causality_points([res["warm_ocean"], res["monsoon_stall"]], null_ok)
@@ -161,7 +173,7 @@ def report(s, per_cat, ratios, d4, shocks):
         line = f"  {sh['date']}  pts={sh['points']:.2f}  null_ok={sh['null_ok']}"
         for k, r in sh["checks"].items():
             line += (f" | {k}: nz={r['nonzero']} loc={r['localized']}({_f(r.get('near_frac_day1'),2)}) "
-                     f"prop={r['propagates']} stable={r['stable']}")
+                     f"prop={r['propagates']}(grow {_f(r['grow'],2)} reach {_f(r['reach'],2)}) stable={r['stable']}")
         print(line)
     ms = [r["ms"] for rs in per_cat.values() for r in rs]
     print(f"\nlatency per 10-step call: median {np.median(ms):.1f} ms, max {np.max(ms):.1f} ms")
@@ -169,10 +181,24 @@ def report(s, per_cat, ratios, d4, shocks):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="dap", choices=["persistence", "climatology", "dap", "server"])
+    ap.add_argument("--model", default="dap", choices=["persistence", "climatology", "dap", "twin", "server"])
     ap.add_argument("--split", default="dev", choices=["dev", "final"])
+    ap.add_argument("--ckpt", default="weights/twin.pt", help="checkpoint for --model twin")
+    ap.add_argument("--calib", default=None, help="calibration.json for --model twin (default: none)")
+    ap.add_argument("--shock-all-days", action="store_true", help="twin: apply shocks to all 3 input days")
     a = ap.parse_args()
-    if a.model == "persistence":
+    label = a.model
+    if a.model == "twin":
+        from monsoonverse.twin import NeuralTwin
+        clim = np.load(cache_dir() / "clim_dev.npy") if a.split == "dev" else np.load(WEIGHTS / "climatology.npy")
+        ckpt = Path(a.ckpt) if Path(a.ckpt).is_absolute() else REPO / a.ckpt
+        calib = None if a.calib is None else (Path(a.calib) if Path(a.calib).is_absolute() else REPO / a.calib)
+        twin = NeuralTwin(ckpt, clim, calib)
+        if a.shock_all_days:
+            twin.calib = {**(twin.calib or {"beta": [[1.0] * 6]}), "shock_all_days": True}
+        f = twin.simulate
+        label = f"twin:{ckpt.parent.name}/{ckpt.name}" + ("+calib" if calib else "") + ("+shockB" if a.shock_all_days else "")
+    elif a.model == "persistence":
         f = persistence_model
     elif a.model == "climatology":
         clim = np.load(cache_dir() / "clim_dev.npy") if a.split == "dev" else np.load(WEIGHTS / "climatology.npy")
@@ -183,11 +209,15 @@ def main():
         else:
             m = DampedAnomalyPersistence.load(WEIGHTS)
         f = m.simulate
-    else:
+    elif a.model == "server":
         f = make_server_model()
-    s = run(f, a.split, a.model)
-    with open(REPO / "docs" / "EXPERIMENTS.md", "a", encoding="utf-8") as fh:
-        fh.write(f"| {dt.datetime.now():%m-%d %H:%M} | {a.model} | {a.split} | {s['total_70']:.1f} | {s['rmse_pts']:.1f} | "
+    s = run(f, a.split, label)
+    try:
+        fh = open(REPO / "docs" / "EXPERIMENTS.md", "a", encoding="utf-8")
+    except OSError:
+        return                                   # read-only checkout: skip the log
+    with fh:
+        fh.write(f"| {dt.datetime.now():%m-%d %H:%M} | {label} | {a.split} | {s['total_70']:.1f} | {s['rmse_pts']:.1f} | "
                  f"{s['csi_pts']:.1f} | {s['blur_pts']:.1f} | {s['causality_pts']:.1f} | {_f(s['mean_ss'])} | "
                  f"{_f(s['mean_csi_skill'])} | {s['gate_beats_persistence_d4']} |\n")
 

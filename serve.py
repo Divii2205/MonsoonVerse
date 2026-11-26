@@ -1,22 +1,29 @@
 """MonsoonVerse inference server (Round 1 contract).
 
-Run:  python serve.py --port 8000   (listens on 0.0.0.0, fully offline)
-
-Phase 1: API plumbing only. simulate() is still the placeholder that repeats the last day;
-it is replaced by the MonsoonVerse engine in a later phase.
+Run:  python serve.py --port 8000   (listens on 0.0.0.0, fully offline; weights are read from ./weights)
 """
 import argparse
 import base64
+import math
+import sys
 import time
 
 import numpy as np
 import uvicorn
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from monsoonverse.calendar import sincos
+from monsoonverse.engine import PERT_SHAPE, STATE_SHAPE, TwinEngine
+
+MAX_STEPS = 60
+
+# Load once at import and warm up, so /health is ready before the first scored call.
+ENGINE = TwinEngine()
+_warm = np.broadcast_to(ENGINE.clim[150][None], STATE_SHAPE).copy()
+ENGINE.simulate(_warm, sincos(150), 10, None)
 
 app = FastAPI()
-MODEL_NAME = "MonsoonVerse-placeholder"
-STATE_SHAPE = (3, 6, 32, 36)
-PERT_SHAPE = (6, 32, 36)
 
 
 def _arr(x, shape):
@@ -30,30 +37,34 @@ def _arr(x, shape):
     return a
 
 
-def simulate(init_states: np.ndarray, doy_sincos, steps: int, perturbation) -> np.ndarray:
-    """init_states [3,6,32,36] physical units, oldest first; perturbation [6,32,36] or None.
-    Returns [steps,6,32,36] in physical units."""
-    last = init_states[-1].copy()
-    if perturbation is not None:
-        last = last + perturbation
-    return np.repeat(last[None], steps, axis=0)  # PLACEHOLDER
+def _bad(msg):
+    return JSONResponse(status_code=422, content={"error": msg})
 
 
 @app.get("/health")
 @app.post("/health")
 def health():
-    return {"status": "ready", "model_name": MODEL_NAME}
+    return {"status": "ready", "model_name": ENGINE.name}
 
 
 @app.post("/simulate")
 async def simulate_endpoint(request: Request):
     t0 = time.perf_counter()
-    body = await request.json()
-    init = _arr(body["init_states"], STATE_SHAPE)
-    pert = None if body.get("perturbation") is None else _arr(body["perturbation"], PERT_SHAPE)
-    steps = int(body.get("steps", 10))
-    out = simulate(init, body["doy_sincos"], steps, pert)
-    return {"rollout": np.asarray(out, dtype="f4").tolist(), "inference_ms": (time.perf_counter() - t0) * 1000.0}
+    try:
+        body = await request.json()
+        init = _arr(body["init_states"], STATE_SHAPE)
+        pert = None if body.get("perturbation") is None else _arr(body["perturbation"], PERT_SHAPE)
+        steps = int(body.get("steps", 10))
+        doy = [float(v) for v in body["doy_sincos"]]
+        if not 1 <= steps <= MAX_STEPS:
+            return _bad(f"steps must be within 1..{MAX_STEPS}")
+        if len(doy) != 2 or not all(math.isfinite(v) for v in doy):
+            return _bad("doy_sincos must be two finite numbers")
+    except Exception as e:
+        print(f"bad request: {type(e).__name__}: {e}", file=sys.stderr)
+        return _bad(f"malformed request: {type(e).__name__}")
+    out = ENGINE.simulate(init, doy, steps, pert)
+    return {"rollout": out.astype("f4").tolist(), "inference_ms": (time.perf_counter() - t0) * 1000.0}
 
 
 if __name__ == "__main__":
