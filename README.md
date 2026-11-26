@@ -40,6 +40,18 @@ python -c "from monsoon_r1.repo_scan import scan; import json; print(json.dumps(
 ```
 In Docker, run the validator in the same container as the server (see `docs/KIT_FACTS.md`, "How we test").
 
+## Prepare data and run the local judge
+Paths and year splits are in `train/config.yaml` (`MONSOON_DATA` overrides the data folder).
+On Windows, `scripts/dock.ps1` runs any command in the dev container with the repo at `/work` and the data folder at `/data`:
+```powershell
+.\scripts\dock.ps1 python -m train.prepare_data            # NetCDF -> cache, climatology, static fields
+.\scripts\dock.ps1 python -m train.fit_fallback --split dev # damped-anomaly-persistence baseline
+.\scripts\dock.ps1 python -m eval.local_judge --model dap   # replay the judge on held-out 2020-21 windows
+.\scripts\dock.ps1 python -m pytest -q tests
+```
+`eval/local_judge.py` uses the organisers' own `monsoon_r1.scoring` functions and prints an estimated score
+out of the 70 automatic points; every run is logged in `docs/EXPERIMENTS.md`.
+
 ## Train
 Coming in a later phase.
 

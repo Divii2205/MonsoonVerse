@@ -1,0 +1,7 @@
+# Keep LF line endings: the judges run this repo on Linux
+* text=auto eol=lf
+*.npy binary
+*.npz binary
+*.pt binary
+*.pdf binary
+*.png binary

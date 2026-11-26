@@ -1,0 +1,5 @@
+{
+  "server_url": "http://localhost:8000",
+  "route": "/simulate",
+  "timeout_s": 5.0
+}

@@ -1,0 +1,15 @@
+# All data paths and year splits live here (never in inference code).
+# data_dir can be overridden with the MONSOON_DATA environment variable.
+data_dir: /data
+nc_file: kit_release/india_climate_train.nc
+stats_file: kit_release/stats.json
+cache_dir: cache
+
+splits:
+  dev:                    # model development and selection
+    train: [2005, 2018]
+    val: [2019, 2019]
+    holdout: [2020, 2021] # touched only by the local judge
+  final:                  # the shipped model
+    train: [2005, 2020]
+    calib: [2021, 2021]
