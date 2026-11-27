@@ -17,6 +17,7 @@ from monsoonverse.calendar import sincos
 from monsoonverse.engine import PERT_SHAPE, STATE_SHAPE, TwinEngine
 
 MAX_STEPS = 60
+MAX_TRACE_STEPS = 14     # a trace runs one backward pass per day; keep it short so it never stalls the simulator
 
 # Load once at import and warm up, so /health is ready before the first scored call.
 ENGINE = TwinEngine()
@@ -37,6 +38,13 @@ def _arr(x, shape):
     return a
 
 
+def _steps(v):
+    """steps must be a whole number (10 or 10.0), not true/false or 10.9."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or float(v) != int(v):
+        raise ValueError("steps must be a whole number")
+    return int(v)
+
+
 def _bad(msg):
     return JSONResponse(status_code=422, content={"error": msg})
 
@@ -54,7 +62,7 @@ async def simulate_endpoint(request: Request):
         body = await request.json()
         init = _arr(body["init_states"], STATE_SHAPE)
         pert = None if body.get("perturbation") is None else _arr(body["perturbation"], PERT_SHAPE)
-        steps = int(body.get("steps", 10))
+        steps = _steps(body.get("steps", 10))
         doy = [float(v) for v in body["doy_sincos"]]
         if not 1 <= steps <= MAX_STEPS:
             return _bad(f"steps must be within 1..{MAX_STEPS}")
@@ -71,7 +79,7 @@ async def simulate_endpoint(request: Request):
 async def sensitivity_endpoint(request: Request):
     """Optional extra (not part of the scored contract): how much a forecast quantity depends on the starting weather.
 
-    Body: {"init_states": [3,6,32,36], "doy_sincos": [sin, cos], "steps": 10,
+    Body: {"init_states": [3,6,32,36], "doy_sincos": [sin, cos], "steps": 10 (max 14),
            "target": {"variable": 0..5, "cells": [[i, j], ...]}}      (i = latitude row, j = longitude column)
     Returns {"values": [steps], "gradient": [steps,6,32,36], "typical": [6,32,36] or null, "cells_per_day": int,
              "model_name": str, "inference_ms": float}.
@@ -83,13 +91,13 @@ async def sensitivity_endpoint(request: Request):
     try:
         body = await request.json()
         init = _arr(body["init_states"], STATE_SHAPE)
-        steps = int(body.get("steps", 10))
+        steps = _steps(body.get("steps", 10))
         doy = [float(v) for v in body["doy_sincos"]]
         tgt = body["target"]
         var = int(tgt["variable"])
         cells = [(int(i), int(j)) for i, j in tgt["cells"]]
-        if not 1 <= steps <= 30:
-            return _bad("steps must be within 1..30")
+        if not 1 <= steps <= MAX_TRACE_STEPS:
+            return _bad(f"steps must be within 1..{MAX_TRACE_STEPS}")
         if not 0 <= var < 6:
             return _bad("target.variable must be a channel index 0..5")
         if not 1 <= len(cells) <= 32 * 36:

@@ -109,6 +109,14 @@ input.amber::-webkit-slider-thumb { border-color: var(--amber); }
 .preset[aria-pressed="true"] svg { stroke: var(--amber); }
 .strength { margin-top: 12px; }
 .custom { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: var(--r-m); }
+.c-vars { display: grid; gap: 8px; margin: 6px 0 10px; }
+.c-var { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; }
+.c-var .c-on { display: flex; align-items: center; gap: 7px; margin: 0; cursor: pointer; font-size: .85rem; color: var(--text); }
+.c-var .c-on input { accent-color: var(--amber); width: 15px; height: 15px; margin: 0; }
+.c-var output { font-size: .8rem; color: var(--amber); font-variant-numeric: tabular-nums; }
+.c-var input[type=range] { grid-column: 1 / -1; }
+.c-var.off output, .c-var.off .c-on span { color: var(--faint); }
+.c-var.off input[type=range] { opacity: .35; }
 
 button.primary { position: relative; overflow: hidden; width: 100%; margin-top: 14px; border: 0; border-radius: var(--r-m);
   background: var(--amber); color: #1A1204; font-weight: 720; padding: 11px 14px; font-size: .95rem; transition: filter .2s, transform .1s; }

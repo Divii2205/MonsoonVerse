@@ -10,7 +10,7 @@
 | 0.1 | 0.18 | 0.13 | 0.10 | -0.243 | +0.228 |
 | 0.2 (used) | 0.32 | 0.23 | 0.16 | -0.185 | +0.236 |
 
-The raw ensemble is **overconfident**: a deterministic model damps small differences, so its members agree more than the real error warrants. We therefore report a **calibrated chance**: the raw fraction of members with rain is mapped to how often rain actually happened in such cases (fitted on half of the 2021 starting days, checked on the other half). Brier skill > 0 means better than always forecasting the average frequency.
+The raw ensemble is **overconfident**: a deterministic model damps small differences, so its members agree more than the real error warrants. We therefore report a **calibrated chance**: the raw fraction of members with rain is mapped to how often rain actually happened in such cases (fitted on every other 2021 starting day, about 9 days apart, and checked on the rest). Both halves come from the same year and season, so the checked skill is somewhat optimistic; a fully independent check needs a second held-out year. Brier skill > 0 means better than always forecasting the average frequency.
 
 ## Chance of rain > 10 mm/day, days 3–8, held-out days (nudge size 0.2)
 

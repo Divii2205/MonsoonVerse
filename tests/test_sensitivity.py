@@ -85,6 +85,14 @@ def test_http_endpoint_and_errors():
     assert js["typical"] is None or np.asarray(js["typical"]).shape == (6, 32, 36)
     for bad in ({"variable": 9, "cells": [[1, 1]]}, {"variable": 0, "cells": [[40, 1]]}, {"variable": 0, "cells": []}):
         assert _post(serve.sensitivity_endpoint, {**body, "target": bad})[0] == 422
+    assert _post(serve.sensitivity_endpoint, {**body, "steps": serve.MAX_TRACE_STEPS + 1})[0] == 422
+
+
+def test_steps_must_be_a_whole_number():
+    body = {"init_states": _state(6).tolist(), "doy_sincos": list(C.doy_sincos(180)), "steps": 2, "perturbation": None}
+    assert _post(serve.simulate_endpoint, {**body, "steps": 2.0})[0] == 200
+    for bad in (True, 2.5, "2", None):
+        assert _post(serve.simulate_endpoint, {**body, "steps": bad})[0] == 422
 
 
 def test_simulate_is_unchanged_after_a_trace():

@@ -76,11 +76,26 @@ const TV = [
   { name: "Moisture", unit: "kg/m²", conv: v => v, delta: v => v, d: 1, up: "moister" },
 ];
 const sig = v => { const a = Math.abs(v); return a >= 10 ? fmt(v, 0) : a >= 1 ? fmt(v, 1) : a >= .1 ? fmt(v, 2) : fmt(v, 3); };
+// Design your own: variables that can be changed together, with the largest sensible change for each (the simulator's
+// starting state saturates beyond about 6 typical departures, so a bigger change would do nothing more).
+const CVARS = [
+  { id: "t2m", name: "Temperature", unit: "°C", max: 10, step: 0.5 },
+  { id: "tcwv", name: "Moisture", unit: "kg/m²", max: 15, step: 1 },
+  { id: "msl", name: "Pressure", unit: "hPa", max: 10, step: 0.5 },
+  { id: "u10", name: "Wind, east–west", unit: "m/s", max: 8, step: 0.5 },
+  { id: "v10", name: "Wind, north–south", unit: "m/s", max: 8, step: 0.5 },
+  { id: "tp", name: "Rain", unit: "mm/day", max: 30, step: 1 },
+];
+function customReady() {                 // Run scenario needs at least one ticked, non-zero change
+  if (S.shock !== "custom") return;
+  const any = CVARS.some(v => S.custom.on[v.id] && S.custom.amount[v.id]);
+  $("#run").disabled = !any; $("#run").title = any ? "" : "Tick a variable and give it a non-zero change";
+}
 const sgnSig = v => (v > 0 ? "+" : v < 0 ? "−" : "±") + sig(Math.abs(v));
 
 // ---- state --------------------------------------------------------------------------------------------------
 const S = { mode: "simulate", caseId: 0, steps: 10, shock: null, strength: 1,
-  custom: { lat: 20, lon: 86, radius: 3, var: "t2m", amount: 3 }, data: null, ens: null, phys: null,
+  custom: { lat: 20, lon: 86, radius: 3, on: { t2m: true }, amount: { t2m: 3, tcwv: 5, msl: -3, u10: -3, v10: 2, tp: 10 } }, data: null, ens: null, phys: null,
   layer: { simulate: "rain", impact: "soil", confidence: "rainchance", validation: "rain", trace: "all" }, view: "normal",
   t: 3, playing: false, selTest: null, selState: null, lims: {},
   tsel: { lat: null, lon: null, radius: 1, var: 1, size: 0.5 }, trace: null, traceCheck: null };
@@ -135,7 +150,7 @@ function selectShock(id) {
   S.shock = id;
   $$("#presets .preset").forEach(x => x.setAttribute("aria-pressed", x.dataset.id === id));
   $("#custom").hidden = id !== "custom"; $("#strength-wrap").hidden = !id || id === "custom";
-  $("#clear-shock").hidden = !id; $("#run").disabled = !id;
+  $("#clear-shock").hidden = !id; $("#run").disabled = !id; customReady();
   $("#map-wrap").classList.toggle("placing", id === "custom");
   const p = S.meta.presets.find(p => p.id === id);
   if (p && S.mode === "simulate") setLayer(p.layer === "pressure" ? "pressure" : p.layer);
@@ -144,7 +159,8 @@ function selectShock(id) {
 function shockSpec() {
   if (!S.shock) return null;
   if (S.shock === "custom") { const c = S.custom;
-    return { custom: { ...c, relative: false, amount: c.var === "msl" ? c.amount * 100 : c.amount } }; }
+    const changes = CVARS.filter(v => c.on[v.id] && c.amount[v.id]).map(v => ({ var: v.id, amount: c.amount[v.id] * (v.id === "msl" ? 100 : 1) }));
+    return { custom: { lat: c.lat, lon: c.lon, radius: c.radius, changes } }; }
   return { preset: S.shock, strength: S.strength };
 }
 function drawMarks() {
@@ -175,12 +191,23 @@ function wireControls() {
   steps.onchange = () => { S.steps = +steps.value; scenarioChanged(); };
   const st = $("#strength"); st.classList.add("amber"); rangeFill(st);
   st.oninput = () => { S.strength = +st.value; $("#strength-out").textContent = Math.round(st.value * 100) + "%"; rangeFill(st); };
-  const amt = $("#c-amt"), rad = $("#c-rad"), v = $("#c-var");
-  const units = { t2m: "°C", tcwv: "kg/m²", msl: "hPa", u10: "m/s", v10: "m/s", tp: "mm/day" };
-  const upd = () => { S.custom.amount = +amt.value; S.custom.radius = +rad.value; S.custom.var = v.value;
-    $("#c-amt-out").textContent = sgn(+amt.value, 1) + " " + units[v.value]; $("#c-rad-out").textContent = `${(+rad.value).toFixed(1)}° (≈${Math.round(rad.value * 110)} km)`;
-    [amt, rad].forEach(rangeFill); drawMarks(); };
-  [amt, rad].forEach(e => { e.classList.add("amber"); e.oninput = upd; }); v.onchange = upd; upd();
+  const rad = $("#c-rad");
+  $("#c-vars").innerHTML = CVARS.map(v => `<div class="c-var" data-v="${v.id}">
+      <label class="c-on"><input type="checkbox" ${S.custom.on[v.id] ? "checked" : ""}><span>${v.name}</span></label>
+      <output></output>
+      <input type="range" min="${-v.max}" max="${v.max}" step="${v.step}" value="${S.custom.amount[v.id]}" aria-label="${v.name} change"></div>`).join("");
+  const upd = () => {
+    S.custom.radius = +rad.value;
+    for (const row of $$("#c-vars .c-var")) {
+      const v = CVARS.find(x => x.id === row.dataset.v), on = row.querySelector("input[type=checkbox]").checked, r = row.querySelector("input[type=range]");
+      S.custom.on[v.id] = on; S.custom.amount[v.id] = +r.value; r.disabled = !on; row.classList.toggle("off", !on);
+      row.querySelector("output").textContent = `${sgn(+r.value, v.step < 1 ? 1 : 0)} ${v.unit}`; rangeFill(r);
+    }
+    $("#c-rad-out").textContent = `${(+rad.value).toFixed(1)}° (≈${Math.round(rad.value * 110)} km)`;
+    rangeFill(rad); drawMarks(); customReady();
+  };
+  $$("#c-vars input").forEach(e => { if (e.type === "range") e.classList.add("amber"); e.oninput = upd; e.onchange = upd; });
+  rad.classList.add("amber"); rad.oninput = upd; upd();
   $("#clear-shock").onclick = () => { selectShock(null); S.data && (delete S.data.whatif, S.data.worlds.whatif = undefined); setView("normal"); refreshAll(); };
   $("#run").onclick = runWhatIf;
   for (const id of ["members", "amp"]) { const e = $("#" + id); rangeFill(e); e.oninput = () => { $(`#${id}-out`).textContent = id === "amp" ? (+e.value).toFixed(2) : e.value; rangeFill(e); }; }
@@ -637,7 +664,7 @@ function renderReadout() {
         kpi({ label: "Simulations run", n: e.members, unit: "", chip: false }) + `</div>`;
       h += `<div class="card"><h3>India's land rain: 10–90% range of the runs</h3>${lineChart([S.series.rain.slice(3)], null, { band: [e.daily.rain_lo, e.daily.rain_hi], start: 1, cursor: true, off: 3 })}</div>`;
     }
-    if (S.meta.calibration) h += `<div class="card"><h3>Are the chances honest?</h3><p style="margin-bottom:8px">Raw ensembles are overconfident. We correct the heavy-rain chance with how often rain really happened, checked on 2021, a year the model never trained on (Brier skill −0.19 → <b style="color:var(--teal)">+0.24</b>).</p>${reliability(S.meta.calibration)}</div>`;
+    if (S.meta.calibration) h += `<div class="card"><h3>Are the chances honest?</h3><p style="margin-bottom:8px">Raw ensembles are overconfident. We correct the heavy-rain chance with how often rain really happened in 2021, a year the model never trained on: fitted on every other starting day and checked on the rest (Brier skill −0.19 → <b style="color:var(--teal)">+0.24</b>). Both halves are from one year, so this check is on the optimistic side.</p>${reliability(S.meta.calibration)}</div>`;
   }
   if (S.mode === "validation") {
     const p = S.phys, ex = S.meta.exam_overall;
@@ -751,7 +778,7 @@ tour = new Tour([
   { target: "[data-tour=layers]", title: "Choose what to see", side: "bottom", body: `<p>Switch between <b>rain, temperature, wind, pressure and moisture</b>. The colour key at the bottom explains the colours.</p>` },
   { target: "[data-tour=timeline]", title: "Move through time", side: "top", body: `<p>Press <b>play</b> or drag along the timeline. Grey bars are the 3 <b>observed</b> days; coloured bars are <b>simulated</b> days. Bar height is India's average rain.</p><p>Tip: <b>space</b> plays, <b>← →</b> step a day.</p>` },
   { target: "[data-tour=start]", title: "Pick a starting day", side: "right", body: `<p>Real weather from 2020 and 2021: a monsoon onset, a heatwave, a cyclone-season low and more. Everything re-simulates instantly.</p>` },
-  { target: "[data-tour=whatif]", title: "Build a scenario", side: "right", body: `<p>Choose a change, such as <b>Weaker monsoon winds</b> or a <b>Warmer Bay of Bengal</b> (the two benchmark scenarios), set its strength, or <b>design your own</b> by clicking the map.</p><p>The dashed outline on the map shows where the change is applied.</p>` },
+  { target: "[data-tour=whatif]", title: "Build a scenario", side: "right", body: `<p>Choose a change, such as <b>Weaker monsoon winds</b> or a <b>Warmer Bay of Bengal</b> (the two benchmark scenarios), set its strength, or <b>design your own</b>: click the map and tick one or more variables to change together.</p><p>The dashed outline on the map shows where the change is applied.</p>` },
   { target: "[data-tour=run]", title: "Run it", side: "right", body: `<p><b>Run scenario</b> simulates the changed world next to the baseline forecast. Amber always means the <b>scenario</b>; teal means the <b>baseline</b>.</p>` },
   { target: "[data-tour=views]", title: "Compare the two futures", side: "bottom", body: `<p><b>Difference</b> shows scenario minus baseline: red is more, blue is less. <b>Swipe</b> puts a slider on the map to wipe between the two worlds.</p>` },
   { target: "[data-tour=readout]", title: "The numbers that matter", side: "left", body: `<p>Key numbers for the period, each with its change against the baseline and a small trend line. Below: what changed, in plain words, and how far the change spread.</p>` },

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MonsoonVerse brief</title>
+<style>
+  @font-face { font-family: "Hanken Grotesk"; src: url("../../dashboard/static/fonts/HankenGrotesk.ttf") format("truetype"); font-weight: 100 900; }
+  @page { size: A4; margin: 13mm 15mm 12mm; }
+  :root { --ink: #12202F; --muted: #4E5D6C; --line: #D5DCE3; --teal: #138C80; --amber: #C77A06; --wash: #F2F5F7; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: "Hanken Grotesk", sans-serif; color: var(--ink); font-size: 9.6pt; line-height: 1.42; }
+  .page { height: 271mm; display: flex; flex-direction: column; overflow: hidden; }
+  .page + .page { break-before: page; }
+  h1 { font-size: 25pt; line-height: 1; margin: 0; font-weight: 800; letter-spacing: -.01em; }
+  .lede { font-size: 12.2pt; line-height: 1.35; margin: 5px 0 0; color: var(--ink); font-weight: 500; max-width: 165mm; }
+  .byline { color: var(--muted); font-size: 8.8pt; margin-top: 5px; }
+  header { border-bottom: 2px solid var(--ink); padding-bottom: 9px; margin-bottom: 11px; }
+  h2 { font-size: 12pt; margin: 0 0 4px; font-weight: 750; }
+  h2 .n { color: var(--teal); margin-right: 5px; }
+  p { margin: 0 0 6px; }
+  section { margin-bottom: 10px; }
+  .cols { display: grid; grid-template-columns: 1fr 72mm; gap: 7mm; align-items: start; }
+  figure { margin: 0; }
+  figure img { width: 100%; display: block; border-radius: 3px; }
+  figcaption { font-size: 8.2pt; color: var(--muted); margin-top: 4px; line-height: 1.35; }
+  figcaption b { color: var(--ink); }
+  ol.steps { margin: 0 0 6px; padding: 0; list-style: none; counter-reset: s; }
+  ol.steps li { counter-increment: s; position: relative; padding-left: 20px; margin-bottom: 4px; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--teal); color: #fff; font-size: 7.5pt; font-weight: 700; display: grid; place-items: center; line-height: 1; }
+  ul { margin: 0 0 6px; padding-left: 14px; }
+  ul li { margin-bottom: 3.5px; }
+  b { font-weight: 700; }
+  .eq { font-weight: 600; white-space: nowrap; }
+  table { border-collapse: collapse; width: 100%; font-size: 9pt; margin: 4px 0 5px; }
+  th, td { text-align: left; padding: 3.5px 6px; border-bottom: 1px solid var(--line); }
+  th { font-size: 8.2pt; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.us td { background: #E3F3F1; font-weight: 700; }
+  .note { font-size: 8.3pt; color: var(--muted); }
+  .fast { margin-top: 12px; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 4px; margin: 6px 0 8px; }
+  .facts div { padding: 6px 9px; border-left: 1px solid var(--line); border-top: 1px solid var(--line); }
+  .facts div:nth-child(odd) { border-left: 0; }
+  .facts div:nth-child(-n+2) { border-top: 0; }
+  .facts b { display: block; font-size: 14pt; line-height: 1.1; font-weight: 800; }
+  .facts span { font-size: 8pt; color: var(--muted); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 7mm; }
+  code { font-family: Consolas, monospace; font-size: 8.6pt; background: var(--wash); padding: 1px 4px; border-radius: 2px; }
+  .spacer { flex: 1; }
+  footer { border-top: 1px solid var(--line); padding-top: 5px; font-size: 8pt; color: var(--muted); display: flex; justify-content: space-between; }
+  .amber { color: var(--amber); font-weight: 700; }
+  .teal { color: var(--teal); font-weight: 700; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <h1>MonsoonVerse</h1>
+    <p class="lede">A digital twin of India's daily weather. It plays the next days forward in a third of a second, and
+      shows what changes if the starting weather were different.</p>
+    <div class="byline">Divijaa (Divii2205) · github.com/Divii2205/MonsoonVerse · runs on an ordinary computer: no GPU, no internet</div>
+  </header>
+
+  <section>
+    <h2>What it does</h2>
+    <p>Give MonsoonVerse the last three days of weather over India: temperature, rain, wind, pressure and moisture, on a
+      grid of 110&nbsp;km squares. It then simulates the following days, one day at a time. You can also change the
+      starting weather, for example make the Bay of Bengal 3&nbsp;°C warmer or the monsoon winds 40% weaker, and
+      watch how the coming days turn out differently. An app turns the result into things people act on: rain against
+      the seasonal normal for Kharif farms, soil moisture, heat stress, flood risk and wind power, state by state.</p>
+  </section>
+
+  <div class="cols">
+    <div>
+      <section>
+        <h2>How it works</h2>
+        <ol class="steps">
+          <li><b>Start from normal.</b> For every day of the year we know the typical weather, averaged over 2005–2020.</li>
+          <li><b>Look only at the difference.</b> The model works on how today differs from normal, not on the raw weather.</li>
+          <li><b>Step one day.</b> A small neural network, VAYU (0.3 million numbers), predicts tomorrow's difference:
+            <span class="eq">tomorrow = λ · today + change</span>. Differences fade back to normal unless something keeps them going,
+            so long runs neither blow up nor drift.</li>
+          <li><b>Repeat for each day,</b> convert back to real units, and keep heavy-rain areas sharp instead of smoothed out.</li>
+        </ol>
+        <p>If the network ever fails, a simple statistical backup answers instead, and every output is checked to be
+          physically possible (no negative rain, sensible temperatures). Every request gets a valid forecast.</p>
+      </section>
+
+      <section>
+        <h2>Why it behaves like real weather</h2>
+        <ul>
+          <li><b>Changes travel at a realistic speed.</b> VAYU is built only from small 3&nbsp;×&nbsp;3 filters, so
+            information can move at most 4 squares (about 440&nbsp;km) a day. A change starts local and then spreads, like
+            a ripple. Weaker Arabian Sea winds reach up to 400&nbsp;km beyond the change on day 1 and 1,110&nbsp;km by day 10.</li>
+          <li><b>No change, no difference.</b> A change of zero gives exactly the same forecast, to the last digit.</li>
+          <li><b>It stays steady.</b> In 30-day runs, India's average temperature stays within 2&nbsp;°C of normal for the date.</li>
+          <li><b>It responds the right way.</b> We wrote 11 physics checks and ran each from 12 real starting days. A warmer
+            Bay lowers the pressure over it; extra moisture brings more rain; a pressure dip turns the winds anticlockwise;
+            double the change gives about double the response. VAYU passes <span class="teal">92%</span> of them; the
+            simple backup passes 36%.</li>
+        </ul>
+      </section>
+    </div>
+    <aside>
+    <figure>
+      <img src="scenario_map.png" alt="Map of India showing the change in rain on day 3 after weakening the Arabian Sea winds">
+      <figcaption><b>Weaker monsoon winds, day 3.</b> The dashed box is where the winds were weakened by 40%. Blue is less
+        rain than the normal forecast, red is more. The change stays near the box and drifts with the wind.</figcaption>
+    </figure>
+    <section class="fast">
+      <h2>Fast and small</h2>
+      <div class="facts">
+        <div><b>0.3 s</b><span>for a 10-day forecast on 4 CPU cores</span></div>
+        <div><b>310 MB</b><span>of memory while running</span></div>
+        <div><b>12 MB</b><span>of model files, all in the repo</span></div>
+        <div><b>4 s</b><span>from start to ready</span></div>
+      </div>
+      <p>So fast that the app runs 20 slightly different simulations in seconds and shows how sure the forecast is, place
+        by place: "a 70% chance of heavy rain here".</p>
+    </section>
+    </aside>
+  </div>
+
+  <div class="spacer"></div>
+  <footer><span>MonsoonVerse</span><span>1 / 2</span></footer>
+</div>
+
+<div class="page">
+  <section>
+    <h2>How accurate it is</h2>
+    <p>We compare each forecast's error with the better of two simple methods: "repeat yesterday" and "the normal for the
+      date". A skill of 0 means no better than them; higher is better. Days 1, 4 and 8 ahead are combined, and every
+      score below comes from years the model never saw while learning.</p>
+    <table>
+      <tr><th>Method</th><th>Tested on</th><th class="num">Overall skill</th><th class="num">Heavy rain (&gt;&nbsp;10&nbsp;mm/day)</th></tr>
+      <tr><td>Repeat yesterday</td><td>2020–21</td><td class="num">−0.19</td><td class="num">−0.05</td></tr>
+      <tr><td>Normal for the date</td><td>2020–21</td><td class="num">−0.04</td><td class="num">−0.05</td></tr>
+      <tr><td>Simple statistical backup</td><td>2020–21</td><td class="num">0.07</td><td class="num">0.03</td></tr>
+      <tr class="us"><td>MonsoonVerse (learned on 2005–2018, tuned on 2019)</td><td>2020–21</td><td class="num">0.14</td><td class="num">0.13</td></tr>
+    </table>
+    <p class="note">The released model learned from 2005–2020 and scores 0.15 on 2021. Its heavy-rain switch was tuned on
+      2021, so we quote the clean 0.14 above. Heavy rain is where simple methods fail most; MonsoonVerse keeps it sharp.</p>
+  </section>
+
+  <div class="cols">
+    <div>
+      <section>
+        <h2>What sets it apart: it can explain itself</h2>
+        <p>Most forecasts say <i>what</i> will happen. MonsoonVerse can also say <i>why it will happen here</i>. In the
+          <b>Trace</b> view you click a place and pick a day. MonsoonVerse then works backwards through the model and
+          measures how much each part of today's weather, in every square, decides the result there. It takes about one
+          second, because the model is small and built so it can be run backwards.</p>
+        <p><b>Example.</b> Rain near Mumbai, five days after the 2020 monsoon onset: <span class="teal">70%</span> of the
+          influence comes from the Arabian Sea, centred about 400&nbsp;km south of the city, with the moisture and rain already
+          over the sea mattering most. That is the real monsoon pathway, and nobody told the model.</p>
+        <ul>
+          <li><b>It shows the design is real.</b> Information moves at most 440&nbsp;km a day, so the possible sources
+            sit inside a box that grows by that much each day. Trace draws the box, and 100% of the influence falls inside it.</li>
+          <li><b>It can be checked.</b> <b>Push it</b> applies the change that the trace says matters most, then runs the
+            full simulation. For temperature and pressure the result matches the trace's estimate within about 10%.</li>
+        </ul>
+      </section>
+    </div>
+    <figure>
+      <img src="trace_map.png" alt="Trace map: where rain near Mumbai on day 5 comes from, glowing over the Arabian Sea, inside a dashed box">
+      <figcaption><b>Where Mumbai's day-5 rain comes from.</b> Brighter means more influence. The dashed box is the farthest
+        any cause can be after five days.</figcaption>
+    </figure>
+  </div>
+
+  <div class="two">
+    <section>
+      <h2>Honest, self-contained code</h2>
+      <ul>
+        <li>The simulator is <code>serve.py</code> plus one folder, under 600 lines. Run
+          <code>python serve.py --port 8000</code>; it answers <code>/health</code> and <code>/simulate</code>.</li>
+        <li>The model files are in the repo. Nothing downloads, nothing calls the internet.</li>
+        <li>The app never loads the model. It asks the simulator over HTTP, like any other user.</li>
+        <li>Data preparation, training, tuning and every check in this brief can be rerun from the repo; 18 automated
+          tests guard the API and the travel-speed limit.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>What it cannot do (yet)</h2>
+      <ul>
+        <li>Squares are 110&nbsp;km wide, so it shows regional patterns, not single cities or valleys.</li>
+        <li>"Normal" comes from 2005–2020. Recent years were warmer, so long forecasts may lean slightly cool.</li>
+        <li>Very large changes saturate: beyond about +10&nbsp;°C, a bigger change adds little.</li>
+        <li>Rain does not mirror: drying an area cannot push rain below zero, so less rain is a smaller effect than more.</li>
+        <li>The soil model is a simple water bucket for comparing scenarios, not a crop-yield model.</li>
+      </ul>
+    </section>
+  </div>
+
+  <div class="spacer"></div>
+  <footer><span>Weather data: ERA5 reanalysis (Copernicus, CC BY 4.0). Code: MIT licence.</span><span>2 / 2</span></footer>
+</div>
+
+</body>
+</html>

@@ -97,7 +97,11 @@ def start_state(case: int | None, date: str | None):
         if not (NC_PATH and Path(NC_PATH).exists()):
             raise HTTPException(400, "Any-date mode needs the organisers' NetCDF file (set MONSOON_NC).")
         ds, days = _nc()
-        hit = np.where(days == np.datetime64(date))[0]
+        try:
+            when = np.datetime64(date, "D")
+        except ValueError:
+            raise HTTPException(400, f"{date!r} is not a date; use YYYY-MM-DD.") from None
+        hit = np.where(days == when)[0]
         if not len(hit) or hit[0] < 2:
             raise HTTPException(400, f"No data for {date}.")
         t = int(hit[0])
@@ -121,6 +125,7 @@ def build_shock(spec: dict | None, last: np.ndarray, key=None, steps: int = 10):
         return None, None
     if spec.get("trace"):
         t = spec["trace"]
+        steps = min(steps, MAX_TRACE_DAYS)
         tr = trace_core(key, steps, int(t.get("var", 1)), round(float(t.get("lat", 19)), 2),
                         round(float(t.get("lon", 73)), 2), int(t.get("radius", 1)))
         k = int(np.clip(int(t.get("day", 1)) - 1, 0, steps - 1))
@@ -133,12 +138,30 @@ def build_shock(spec: dict | None, last: np.ndarray, key=None, steps: int = 10):
         name = next((p["name"] for p in PRESETS if p["id"] == spec["preset"]), spec["preset"])
         return d.astype("f4"), name
     c = spec.get("custom") or {}
-    var = c.get("var", "t2m")
-    d = shocks.custom(last, float(c.get("lat", 20)), float(c.get("lon", 80)), float(c.get("radius", 3)), var,
-                      float(c.get("amount", 3)), bool(c.get("relative", False)))
-    label = {"t2m": "temperature", "tp": "rain", "u10": "east–west wind", "v10": "north–south wind",
-             "msl": "pressure", "tcwv": "moisture"}.get(var, var)
-    return d, f"Your {label} change"
+    changes = c.get("changes") or [{"var": c.get("var", "t2m"), "amount": c.get("amount", 3)}]
+    lat, lon = float(c.get("lat", 20)), float(c.get("lon", 80))
+    radius = float(np.clip(float(c.get("radius", 3)), 1.0, 8.0))
+    d, names = np.zeros((6, 32, 36), "f4"), []
+    for ch in changes:
+        var = ch.get("var")
+        if var not in CUSTOM_LIMIT:
+            raise HTTPException(400, f"Unknown variable {var!r}.")
+        lim = CUSTOM_LIMIT[var]
+        amount = float(np.clip(float(ch.get("amount", 0)), -lim, lim))
+        if amount:
+            d += shocks.custom(last, lat, lon, radius, var, amount, False)
+            names.append(CUSTOM_LABEL[var])
+    if not names:
+        return None, None
+    return d, "Your scenario (" + (" and ".join(names) if len(names) <= 2 else ", ".join(names[:-1]) + " and " + names[-1]) + ")"
+
+
+# Largest change per variable in Design your own (physical units; pressure in Pa). Beyond these the model's starting
+# state is already at its limit of how unusual weather can be (6 typical departures), so a bigger change would do
+# nothing more, and a rain change much above this can push the response past what is physically sensible.
+CUSTOM_LIMIT = {"t2m": 10.0, "tp": 30.0, "u10": 8.0, "v10": 8.0, "msl": 1000.0, "tcwv": 15.0}
+CUSTOM_LABEL = {"t2m": "temperature", "tp": "rain", "u10": "east–west wind", "v10": "north–south wind",
+                "msl": "pressure", "tcwv": "moisture"}
 
 
 # ---- trace the source -------------------------------------------------------------------------------------------
@@ -149,6 +172,7 @@ VAR_NAMES = ["temperature", "rain", "east–west wind", "north–south wind", "p
 ANOM_STD = np.array([1.72, 6.20, 1.51, 1.37, 281.0, 6.06], "f4")
 NUDGE_SIZE = 0.5            # the traced nudge peaks at this many typical departures
 KM_PER_CELL = 111.0
+MAX_TRACE_DAYS = 14        # the simulator traces up to 14 days ahead
 
 
 def place_name(lat: float, lon: float) -> str:
@@ -413,10 +437,11 @@ def run(req: RunReq):
 @app.post("/api/ensemble")
 def run_ensemble(req: EnsReq):
     steps = int(np.clip(req.steps, 1, 30)); n = int(np.clip(req.members, 5, 50))
+    amp = float(np.clip(req.amp, 0.05, 0.5)) if np.isfinite(req.amp) else ensemble.DEFAULT_AMP
     init, doy, _ = start_state(req.case, req.date)
     sc = geo.sincos(doy)
     t0 = time.perf_counter()
-    ens = np.stack(client.simulate_many(ensemble.members(init, n, float(req.amp), STD), sc, steps))
+    ens = np.stack(client.simulate_many(ensemble.members(init, n, amp, STD), sc, steps))
     raw = (ens[:, :, 1] > 10).mean(0)
     rain = np.asarray(CAL["observed"])[np.clip(np.digitize(raw, CAL["edges"]) - 1, 0, len(CAL["observed"]) - 1)] if CAL else raw
     clim_fut = CLIM[geo.future_slots(sc, steps)]
@@ -424,7 +449,7 @@ def run_ensemble(req: EnsReq):
     spread = ens[:, :, 0].std(0)
     w = geo.lat_weights()[:, None] * LAND
     land_mean = lambda f: [float((d * w).sum() / w.sum()) for d in f]
-    return {"members": n, "amp": req.amp, "calibrated": CAL is not None,
+    return {"members": n, "amp": amp, "calibrated": CAL is not None,
             "rain_chance": b64(rain * 100), "heat_chance": b64(heat * 100), "t_spread": b64(spread),
             "daily": {"rain_area": [float((r >= 0.4)[LAND].mean() * 100) for r in rain],
                       "heat_area": [float((h >= 0.5)[LAND].mean() * 100) for h in heat],
@@ -436,7 +461,7 @@ def run_ensemble(req: EnsReq):
 
 @app.post("/api/trace")
 def run_trace(req: TraceReq):
-    steps = int(np.clip(req.steps, 1, 30)); var = int(np.clip(req.var, 0, 5)); radius = int(np.clip(req.radius, 0, 3))
+    steps = int(np.clip(req.steps, 1, MAX_TRACE_DAYS)); var = int(np.clip(req.var, 0, 5)); radius = int(np.clip(req.radius, 0, 3))
     size = float(np.clip(req.size, 0.25, 2.0))
     if not (6.0 <= req.lat <= 38.0 and 65.0 <= req.lon <= 101.0):
         raise HTTPException(400, "Pick a point inside the map.")
