@@ -60,13 +60,30 @@ const LAYERS = {
     { id: "spread", name: "Temperature spread", ens: "t_spread", unit: "°C", scale: "spread", lo: 0, hiAuto: true, d: 2 },
   ],
   validation: [{ id: "rain", name: "Rain", ch: 1, unit: "mm/day", scale: "rain", lo: 0, hi: 40, gamma: .55, d: 1 }],
+  trace: [
+    { id: "all", name: "All", tr: "all" }, { id: "t-rain", name: "Rain", tr: 1 }, { id: "t-temp", name: "Temperature", tr: 0 },
+    { id: "t-moist", name: "Moisture", tr: 5 }, { id: "t-pres", name: "Pressure", tr: 4 },
+    { id: "t-u", name: "Wind E–W", tr: 2 }, { id: "t-v", name: "Wind N–S", tr: 3 },
+  ],
 };
+// Trace: the six variables, how to show a target of each, and how to name a rise in each as a cause.
+const TV = [
+  { name: "Temperature", unit: "°C", conv: v => v - 273.15, delta: v => v, d: 1, up: "warmer" },
+  { name: "Rain", unit: "mm/day", conv: v => v, delta: v => v, d: 1, up: "wetter" },
+  { name: "Wind, east–west", unit: "m/s", conv: v => v, delta: v => v, d: 1, up: "more westerly" },
+  { name: "Wind, north–south", unit: "m/s", conv: v => v, delta: v => v, d: 1, up: "more southerly" },
+  { name: "Pressure", unit: "hPa", conv: v => v / 100, delta: v => v / 100, d: 1, up: "higher pressure" },
+  { name: "Moisture", unit: "kg/m²", conv: v => v, delta: v => v, d: 1, up: "moister" },
+];
+const sig = v => { const a = Math.abs(v); return a >= 10 ? fmt(v, 0) : a >= 1 ? fmt(v, 1) : a >= .1 ? fmt(v, 2) : fmt(v, 3); };
+const sgnSig = v => (v > 0 ? "+" : v < 0 ? "−" : "±") + sig(Math.abs(v));
 
 // ---- state --------------------------------------------------------------------------------------------------
 const S = { mode: "simulate", caseId: 0, steps: 10, shock: null, strength: 1,
   custom: { lat: 20, lon: 86, radius: 3, var: "t2m", amount: 3 }, data: null, ens: null, phys: null,
-  layer: { simulate: "rain", impact: "soil", confidence: "rainchance", validation: "rain" }, view: "normal",
-  t: 3, playing: false, selTest: null, selState: null, lims: {} };
+  layer: { simulate: "rain", impact: "soil", confidence: "rainchance", validation: "rain", trace: "all" }, view: "normal",
+  t: 3, playing: false, selTest: null, selState: null, lims: {},
+  tsel: { lat: null, lon: null, radius: 1, var: 1, size: 0.5 }, trace: null, traceCheck: null };
 let stage, tour;
 
 // ---- boot -----------------------------------------------------------------------------------------------------
@@ -84,7 +101,7 @@ async function boot() {
   if (!seen) setTimeout(() => tour.start(), 700);
 }
 function setStatus(ok, text) { const s = $("#status"); s.className = "status " + (ok ? "ok" : "bad"); s.querySelector("b").textContent = text; }
-function showEmpty(html) { const e = $("#empty"); e.innerHTML = `<div>${html}</div>`; e.hidden = !html; }
+function showEmpty(html, dim = false) { const e = $("#empty"); e.innerHTML = `<div>${html}</div>`; e.hidden = !html; e.classList.toggle("dim", !!html && dim); }
 
 // ---- left rail ------------------------------------------------------------------------------------------------
 function buildCases() {
@@ -137,6 +154,14 @@ function drawMarks() {
     if (t?.region) m.push({ box: t.region, cls: "test-box" });
     const p = S.meta.presets.find(p => p.id === t?.shock);
     if (p) m.push(p.box ? { box: p.box, cls: "shock" } : { circle: p.circle, cls: "shock" });
+  } else if (S.mode === "trace") {
+    const T = S.tsel;
+    if (T.lat != null) m.push({ circle: [T.lat, T.lon, T.radius + .5], cls: "target", ring: true, ringCls: "trace" });
+    if (S.trace && S.trace.cells_per_day) {
+      const k = traceDay(), r = S.trace.cells_per_day * (k + 1), is = S.trace.cells.map(c => c[0]), js = S.trace.cells.map(c => c[1]);
+      const la0 = Math.max(0, Math.min(...is) - r), la1 = Math.min(31, Math.max(...is) + r), lo0 = Math.max(0, Math.min(...js) - r), lo1 = Math.min(35, Math.max(...js) + r);
+      m.push({ box: [6.5 + la0, 6.5 + la1, 65.5 + lo0, 65.5 + lo1], cls: "reach", text: `Reachable by day ${k + 1}` });
+    }
   } else if (S.mode === "simulate" || S.mode === "impact") {
     const p = S.meta.presets.find(p => p.id === S.shock);
     if (p) m.push(p.box ? { box: p.box, cls: "shock" } : { circle: p.circle, cls: "shock", ring: true });
@@ -160,6 +185,16 @@ function wireControls() {
   $("#run").onclick = runWhatIf;
   for (const id of ["members", "amp"]) { const e = $("#" + id); rangeFill(e); e.oninput = () => { $(`#${id}-out`).textContent = id === "amp" ? (+e.value).toFixed(2) : e.value; rangeFill(e); }; }
   $("#run-ens").onclick = runEnsemble; $("#run-phys").onclick = runPhysics;
+  const trad = $("#t-rad"), tsize = $("#t-size"), tvar = $("#t-var");
+  [trad, tsize].forEach(e => { e.classList.add("trace"); rangeFill(e); });
+  const radTxt = ["One square, ≈110 km", "Small area, ≈330 km", "Wide area, ≈550 km"];
+  trad.oninput = () => { S.tsel.radius = +trad.value; $("#t-rad-out").textContent = radTxt[+trad.value]; rangeFill(trad); drawMarks(); };
+  trad.onchange = () => S.trace && runTrace();
+  tvar.onchange = () => { S.tsel.var = +tvar.value; S.tsel.lat != null && runTrace(); };
+  tsize.oninput = () => { S.tsel.size = +tsize.value; $("#t-size-out").textContent = `${(+tsize.value).toFixed(2).replace(/0$/, "")}× a typical day`; rangeFill(tsize); };
+  tsize.onchange = () => S.trace && runTrace(true);
+  $("#run-trace").onclick = () => runTrace();
+  $("#t-more").onclick = () => runPush(1); $("#t-less").onclick = () => runPush(-1);
   $$(".modes button").forEach(b => b.onclick = () => setMode(b.dataset.mode));
   $$("#views button").forEach(b => b.onclick = () => !b.disabled && setView(b.dataset.view));
   $("#flow-toggle").onchange = e => { stage.flowOn = e.target.checked; };
@@ -194,7 +229,47 @@ async function runWhatIf() {
   S.t = 3; animateTo(Math.min(d.steps + 2, 5));
   toast(`Scenario ready: ${d.shock_name}, ${(d.whatif_ms).toFixed(0)} ms on the server`);
 }
-function scenarioChanged() { S.selState = null; runNormal(!!(S.data?.whatif && S.shock)); }
+function scenarioChanged() {
+  S.selState = null; S.trace = null; S.traceCheck = null; $("#push-block").hidden = true;
+  runNormal(!!(S.data?.whatif && S.shock)).then(() => { if (S.mode === "trace" && S.tsel.lat != null) runTrace(); });
+}
+// ---- trace the source ------------------------------------------------------------------------------------------
+const traceDay = () => clamp(Math.round(S.t) - 3, 0, (S.trace?.steps || S.data?.steps || 10) - 1);
+function targetSeries(arr) {             // mean of the traced variable over the target squares, for each forecast day
+  const T = S.trace, v = T.var, out = [];
+  for (let k = 0; k < S.data.steps; k++) { const f = slice(arr, k, v); let s = 0; for (const [i, j] of T.cells) s += f[i * 36 + j]; out.push(TV[v].conv(s / T.cells.length)); }
+  return out;
+}
+async function runTrace(quiet) {
+  const T = S.tsel; if (T.lat == null) return;
+  const b = $("#run-trace"); busy(b, true);
+  try {
+    const r = await api("/api/trace", { case: S.caseId, steps: S.steps, var: T.var, lat: T.lat, lon: T.lon, radius: T.radius, size: T.size });
+    r.infl = f32(r.influence); delete r.influence; S.lims = {}; S._mk = null;
+    const keep = S.traceCheck && S.trace && S.trace.var === r.var && S.trace.place === r.place && S.trace.cells.length === r.cells.length;
+    S.trace = r; if (!keep) S.traceCheck = null;
+    $("#t-where").textContent = `${TV[r.var].name} near ${r.place}`;
+    const pres = r.var === 4; $("#t-more span").textContent = pres ? "Higher" : "More"; $("#t-less span").textContent = pres ? "Lower" : "Less";
+    $("#push-block").hidden = false;
+    if (!quiet && Math.round(S.t) <= 3) animateTo(3 + Math.min(4, r.steps - 1));
+    refreshAll();
+    if (!quiet) toast(`Traced ${r.steps} days back to today in ${(r.server_ms / 1000).toFixed(1)} s`);
+  } catch (e) { toast(e.message, true); } finally { busy(b, false); b.disabled = S.tsel.lat == null; }
+}
+async function runPush(sign) {
+  if (!S.trace) return;
+  const T = S.tsel, k = traceDay(), btn = $(sign > 0 ? "#t-more" : "#t-less"); busy(btn, true);
+  try {
+    const d = decode(await api("/api/run", { case: S.caseId, steps: S.steps,
+      shock: { trace: { var: T.var, lat: T.lat, lon: T.lon, radius: T.radius, day: k + 1, sign, size: T.size } } }));
+    S.data = d; S.lims = {}; S.ens = null; S.phys = null; S.shock = null;
+    $$("#presets .preset").forEach(x => x.setAttribute("aria-pressed", false)); $("#clear-shock").hidden = false;
+    const base = targetSeries(d.normal)[k], alt = targetSeries(d.whatif)[k];
+    S.traceCheck = { day: k, sign, predicted: sign * TV[S.trace.var].delta(S.trace.days[k].predicted), simulated: alt - base, name: d.shock_name };
+    refreshAll();
+    toast(`${d.shock_name}: simulated in ${d.whatif_ms.toFixed(0)} ms. Open Simulate to see it unfold.`);
+  } catch (e) { toast(e.message, true); } finally { busy(btn, false); }
+}
 async function runEnsemble() {
   const b = $("#run-ens"); busy(b, true);
   try {
@@ -217,7 +292,7 @@ function setMode(m, quiet) {
   const cur = $(`.modes button[data-mode="${m}"]`), ink = $(".mode-ink");
   ink.style.left = cur.offsetLeft + 8 + "px"; ink.style.width = cur.offsetWidth - 16 + "px";
   buildLayers();
-  if (m === "confidence" || m === "validation") setView("normal");
+  if (m === "confidence" || m === "validation" || m === "trace") setView("normal");
   else if (S.data?.whatif && S.view === "normal") setView(m === "impact" ? "swipe" : "diff");
   drawMarks(); if (!quiet) refreshAll();
 }
@@ -233,7 +308,7 @@ function setView(v) {
 }
 function updateViewButtons() {
   const has = !!S.data?.whatif && (S.mode === "simulate" || S.mode === "impact");
-  $("#views").hidden = S.mode === "confidence" || S.mode === "validation";
+  $("#views").hidden = S.mode === "confidence" || S.mode === "validation" || S.mode === "trace";
   $$("#views button").forEach(b => b.disabled = b.dataset.view !== "normal" && !has);
   if (!has && S.view !== "normal") setView("normal");
 }
@@ -242,6 +317,14 @@ function updateViewButtons() {
 const nDays = () => (S.data ? S.data.steps + 3 : 13);
 function rawFrame(layer, world, d) {           // d: timeline index (0..2 observed, 3.. forecast)
   const D = S.data;
+  if (layer.tr !== undefined) {
+    const T = S.trace; if (!T) return null;
+    const k = clamp(d - 3, 0, T.steps - 1);
+    if (layer.tr !== "all") { const a = slice(T.infl, k, layer.tr), o = new Float32Array(N), c = TV[T.var].delta; for (let i = 0; i < N; i++) o[i] = c(a[i]); return o; }
+    const o = new Float32Array(N), c = TV[T.var].delta;
+    for (let ch = 0; ch < 6; ch++) { const a = slice(T.infl, k, ch); for (let i = 0; i < N; i++) o[i] += Math.abs(c(a[i])); }
+    return o;
+  }
   if (layer.ens) { const e = S.ens; if (!e) return null; const k = clamp(d - 3, 0, D.steps - 1); return e[layer.ens].subarray(k * N, (k + 1) * N); }
   if (layer.map) { const w = D.worlds[world] || D.worlds.normal, m = w.maps[layer.map], k = clamp(d - 3, 0, D.steps - 1);
     const a = layer.daily ? m.subarray(k * N, (k + 1) * N) : m, o = new Float32Array(N), cs = S.meta.geo.cell_state;
@@ -282,8 +365,13 @@ const curLayer = () => LAYERS[S.mode].find(l => l.id === S.layer[S.mode]) || LAY
 // ---- render ---------------------------------------------------------------------------------------------------
 function renderMap() {
   if (!S.data || !stage) return;
-  const L = curLayer(), lim = limits(L), t = S.t;
-  if (L.ens && !S.ens) { stage.setField(null); stage.draw(); showEmpty(`<b>No ensemble yet.</b>Press <em>Run ensemble</em> on the left to see how sure the forecast is.`); stage.setWind(null); return; }
+  const t = S.t;
+  if (S.mode === "trace") { renderTraceMap(t); return; }
+  const L = curLayer(), lim = limits(L);
+  if (L.ens && !S.ens) {                // no ensemble yet: show the baseline rain behind a dimmed box
+    const r = LAYERS.simulate.find(l => l.id === "rain"), rl = limits(r);
+    stage.setField({ a: frame(r, "normal", t), scale: SCALES[r.scale], lo: rl.lo, hi: rl.hi, gamma: r.gamma, lutArr: null }); stage.setWind(null);
+    showEmpty(`<b>No ensemble yet.</b>Press <em>Run ensemble</em> on the left to see how sure the forecast is.`, true); timeChrome(t, L); return; }
   showEmpty("");
   let spec;
   const base = { scale: SCALES[L.scale] || SCALES.rain, lo: lim.lo, hi: lim.hi, gamma: L.gamma, cats: L.cats ? IMD.colors : null };
@@ -299,18 +387,53 @@ function renderMap() {
     const w = S.view === "whatif" ? "whatif" : "normal", u = frame({ ch: 2 }, w, t), v = frame({ ch: 3 }, w, t);
     stage.setWind(u, v);
   } else stage.setWind(null);
+  timeChrome(t, L);
+}
+function traceScale(L, k) {             // per-day, per-layer scale (the shares in the readout compare the variables)
+  const key = `tr${k}${L.id}`;
+  if (S.lims[key]) return S.lims[key];
+  let m = 0; const f = rawFrame(L, "normal", k + 3);
+  for (const v of f) m = Math.max(m, Math.abs(v));
+  return (S.lims[key] = Math.max(m, 1e-9));
+}
+function renderTraceMap(t) {
+  const L = curLayer();
+  if (!S.trace) {                       // before a trace: show the baseline field of the variable to trace
+    const v = S.tsel.var, base = LAYERS.simulate.find(l => l.ch === v) || LAYERS.simulate.find(l => l.id === (v === 2 || v === 3 ? "wind" : "rain"));
+    const lim = limits(base);
+    stage.setField({ a: frame(base, "normal", t), scale: SCALES[base.scale], lo: lim.lo, hi: lim.hi, gamma: base.gamma, lutArr: null });
+    stage.setWind(frame({ ch: 2 }, "normal", t), frame({ ch: 3 }, "normal", t));
+    showEmpty(""); timeChrome(t, base); return;
+  }
+  showEmpty("");
+  const k = clamp(Math.round(t) - 3, 0, S.trace.steps - 1), hi = traceScale(L, k);
+  const a = frame(L, "normal", Math.max(3, t));
+  stage.setField(L.tr === "all" ? { a, scale: SCALES.influence, lo: 0, hi, gamma: .5, seaAlpha: 235, lutArr: null }
+                                : { a, scale: SCALES.diff, lo: -hi, hi, seaAlpha: 235, lutArr: null });
+  stage.setWind(frame({ ch: 2 }, "normal", Math.max(3, t)), frame({ ch: 3 }, "normal", Math.max(3, t)));
+  timeChrome(t, L);
+  if (S._mk !== k) { S._mk = k; drawMarks(); renderLegend(); }
+}
+function timeChrome(t, L) {
   const di = Math.round(t), lbl = S.data.dates[di];
+  if (S.mode === "trace" && S.trace) {
+    const k = clamp(di - 3, 0, S.trace.steps - 1);
+    $("#day-badge b").textContent = `Target: day ${k + 1}`; $("#day-badge span").textContent = `${S.data.dates[k + 3]} · traced back to today`;
+  } else {
   $("#day-badge b").textContent = di < 3 ? (di === 2 ? "Today (observed)" : `Observed, day ${di - 2}`) : `Day ${di - 2}`;
   $("#day-badge span").textContent = (L.map && !L.daily) ? `whole ${S.data.steps}-day period` : lbl;
+  }
   $("#tl-day").textContent = di < 3 ? "Observed" : `Day ${di - 2}`; $("#tl-date").textContent = lbl;
   $$("#bars .day").forEach((e, k) => e.classList.toggle("cur", k === di));
   $("#playhead").style.left = `calc(${(t + .5) / nDays() * 100}% - 1px)`;
   renderCursor();
-  if (S.mode === "confidence" && S._rk !== di) { S._rk = di; renderReadout(); }
+  if ((S.mode === "confidence" || S.mode === "trace") && S._rk !== di) { S._rk = di; renderReadout(); }
 }
 function renderLegend() {
   if (!S.data) return;
-  const L = curLayer(), lim = limits(L), el = $("#legend");
+  const el = $("#legend");
+  if (S.mode === "trace") { renderTraceLegend(el); return; }
+  const L = curLayer(), lim = limits(L);
   if (L.cats && S.view !== "diff") { el.className = "legend cats";
     el.innerHTML = `<div class="lt"><span><b>${L.name}</b> over the period</span></div><div class="bar">${IMD.colors.map(c => `<i style="background:${c}"></i>`).join("")}</div>
       <div class="ticks">${IMD.names.map(n => `<span>${n}</span>`).join("")}</div>`; return; }
@@ -322,6 +445,19 @@ function renderLegend() {
   el.innerHTML = `<div class="lt"><span><b>${L.name}</b>${S.view === "swipe" ? " · baseline | scenario" : ""}</span><span>${L.unit}</span></div>
     <div class="bar" style="background:${gradientCss(SCALES[L.scale])}"></div>
     <div class="ticks"><span>${fmt(lim.lo, L.d)}</span><span>${fmt(mid, L.d)}</span><span>${fmt(lim.hi, L.d)}${L.id === "rain" ? "+" : ""}</span></div>`;
+}
+function renderTraceLegend(el) {
+  el.className = "legend";
+  if (!S.trace) { el.innerHTML = `<div class="lt"><span><b>Pick a place</b> on the map to trace</span></div>`; return; }
+  const L = curLayer(), T = S.trace, k = traceDay(), hi = traceScale(L, k), u = TV[T.var].unit, tgt = `${TV[T.var].name.toLowerCase()} near ${esc(T.place)}, day ${k + 1}`;
+  if (L.tr === "all") {
+    el.innerHTML = `<div class="lt"><span><b>Influence</b> on ${tgt}: how much a typical change in each square moves it</span><span>${u}</span></div>
+      <div class="bar" style="background:${gradientCss(SCALES.influence)}"></div><div class="ticks"><span>none</span><span></span><span>${sig(hi)} strongest</span></div>`;
+    return;
+  }
+  const up = TV[L.tr].up;
+  el.innerHTML = `<div class="lt"><span><b>${TV[L.tr].name}</b>: effect on ${tgt} of making each square ${up}</span><span>${u}</span></div>
+    <div class="bar" style="background:${gradientCss(SCALES.diff)}"></div><div class="ticks"><span>${sgnSig(-hi)} lowers it</span><span>no effect</span><span>${sgnSig(hi)} raises it</span></div>`;
 }
 function refreshAll() {
   updateViewButtons(); buildBars(); renderMap(); renderLegend(); renderReadout(); drawMarks();
@@ -336,6 +472,19 @@ function wireMap() {
     const [lon, lat] = stage.lonlat(x, y), c = stage.cell(lon, lat);
     if (!c) { tip.hidden = true; return; }
     const [i, j] = c, k = i * 36 + j, L = curLayer(), state = S.meta.geo.cell_state[i][j];
+    if (S.mode === "trace") {
+      const T = S.trace, head = `<h4>${state || (S.meta.landArr[k] > .5 ? "Land" : "Sea")} <span style="color:var(--muted);font-weight:500">${lat.toFixed(1)}°N ${lon.toFixed(1)}°E</span></h4>`;
+      if (!T) tip.innerHTML = head + `<div class="tr"><span>Click to trace ${TV[S.tsel.var].name.toLowerCase()} here</span></div>`;
+      else {
+        const day = traceDay(), rows = [0, 1, 2, 3, 4, 5].map(ch => [ch, TV[T.var].delta(slice(T.infl, day, ch)[k])]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 3);
+        tip.innerHTML = head + `<div class="tr"><span style="color:var(--muted)">A typical rise here changes the target by</span></div>` +
+          rows.map(([ch, v]) => `<div class="tr"><span>${TV[ch].name}</span><b>${Math.abs(v) < 1e-6 ? "0" : sgnSig(v)} ${TV[T.var].unit}</b></div>`).join("");
+      }
+      tip.hidden = false;
+      const tx = x + 16 + tip.offsetWidth > r.width ? x - tip.offsetWidth - 12 : x + 16;
+      tip.style.left = tx + "px"; tip.style.top = clamp(y - 10, 0, r.height - tip.offsetHeight) + "px";
+      return;
+    }
     const val = w => { const f = frame(L, w, S.t); if (!f || !(f[k] > -9000)) return "–"; return L.cats ? IMD.names[Math.round(f[k])] : L.bool ? (f[k] > .5 ? "yes" : "no") : `${fmt(f[k], L.d)} ${L.unit}`; };
     let rows = `<div class="tr"><span>${S.data.whatif && S.mode !== "confidence" && S.mode !== "validation" ? "Baseline" : L.name}</span><b>${val("normal")}</b></div>`;
     if (S.data.whatif && (S.mode === "simulate" || S.mode === "impact")) {
@@ -350,6 +499,12 @@ function wireMap() {
   });
   wrap.addEventListener("mouseleave", () => tip.hidden = true);
   wrap.addEventListener("click", e => {
+    if (S.mode === "trace") {
+      const r = wrap.getBoundingClientRect(), [lon, lat] = stage.lonlat(e.clientX - r.left, e.clientY - r.top), c = stage.cell(lon, lat);
+      if (!c) return;
+      S.tsel.lat = 6.5 + c[0]; S.tsel.lon = 65.5 + c[1]; S.traceCheck = null; $("#run-trace").disabled = false; drawMarks(); runTrace();
+      return;
+    }
     if (S.shock !== "custom" || S.mode !== "simulate") return;
     const r = wrap.getBoundingClientRect(), [lon, lat] = stage.lonlat(e.clientX - r.left, e.clientY - r.top);
     if (!stage.cell(lon, lat)) return;
@@ -502,6 +657,7 @@ function renderReadout() {
         <small>${r.value != null && r.passed !== undefined ? `Measured ${sgn(r.value, Math.abs(r.value) < 1 ? 2 : 1)} ${esc(r.unit)}${!r.in_season ? " · off-season" : ""}` : r.pending ? "Running…" : "Not run yet"}</small>
         <div class="why">${esc(r.why)}</div></div></li>`; }).join("")}</ul>`;
   }
+  if (S.mode === "trace") h += traceReadout();
   el.innerHTML = h;
   el.querySelectorAll(".kv").forEach(k => animateNumber(k, +k.dataset.to, +k.dataset.d));
   el.querySelectorAll(".score .val").forEach(c => requestAnimationFrame(() => requestAnimationFrame(() => c.style.strokeDashoffset = c.dataset.off)));
@@ -509,6 +665,49 @@ function renderReadout() {
     stage.highlightState(S.selState); el.querySelectorAll(".srow").forEach(x => x.classList.toggle("hl", x.dataset.state === S.selState)); });
   el.querySelectorAll(".test").forEach(r => r.onclick = () => { S.selTest = r.dataset.test; drawMarks(); el.querySelectorAll(".test").forEach(x => x.classList.toggle("sel", x === r)); });
   stage.highlightState(S.mode === "impact" ? S.selState : null);
+}
+function traceReadout() {
+  const T = S.trace;
+  let h = head("Where does it come from?", false);
+  if (!T) return h + `<div class="card"><h3>Click a place on the map</h3><p>For example Mumbai or Chennai. MonsoonVerse runs the
+    simulation backwards, exactly, through the AI model, and lights up the parts of <b style="color:var(--text)">today's weather</b>
+    that decide ${TV[S.tsel.var].name.toLowerCase()} there on the day you choose on the timeline.</p></div>
+    <div class="card"><h3>Why it can be trusted</h3><p>The model moves information at most 4 squares (about 440 km) a day, so the
+    source of any forecast must lie inside a zone that grows by that much each day. Trace draws that zone and shows how much of
+    the influence falls inside it.</p></div>`;
+  const k = traceDay(), D = T.days[k], v = TV[T.var], u = v.unit;
+  if (!D) return h + `<div class="card"><p>Nothing upstream changes this target on day ${k + 1}.</p></div>`;
+  const base = targetSeries(S.data.normal), scen = S.data.whatif ? targetSeries(S.data.whatif) : null;
+  h += `<div class="card"><h3>${esc(v.name)} near ${esc(T.place)}, day ${k + 1} (${S.data.dates[k + 3]})</h3>
+    <div class="kv" data-to="${base[k]}" data-d="${v.d}" style="font-size:1.6rem">${fmt(base[k], v.d)}<small> ${u}</small></div>
+    <p>Baseline forecast. Drag the timeline to trace another day.</p>${spark(base, scen)}</div>`;
+  const dir = D.centre_km < 60 || !D.centre_dir ? "right there" : `${fmt(D.centre_km, 0)} km ${D.centre_dir}`;
+  h += `<div class="kpis">` +
+    kpi({ label: "Influence reaches back up to", info: "The farthest square in today's weather that affects this target at all.", n: D.farthest_km, unit: " km", chip: false }) +
+    kpi({ label: "Centre of the influence", info: "Influence-weighted centre, measured from the target.", n: D.centre_km < 60 ? 0 : D.centre_km, unit: " km", chip: false }) +
+    kpi({ label: "From the target area itself", info: "Share of the influence that comes from the squares you picked.", n: D.local_pct, unit: "%", chip: false }) +
+    kpi({ label: "Inside the reachable zone", info: "Share of the influence inside the dashed box. The model's design guarantees 100%.", n: D.inside_pct, unit: "%", d: 0, chip: false }) +
+    `</div><p class="hint" style="margin:-10px 0 14px">Centre of influence: <b style="color:var(--text)">${dir}</b>${D.centre_dir && D.centre_km >= 60 ? " of the target" : ""}.</p>`;
+  const order = D.shares.map((s, ch) => [ch, s]).sort((a, b) => b[1] - a[1]);
+  h += `<div class="card"><h3>Which parts of today's weather matter</h3><div class="vbars">${order.map(([ch, s]) =>
+    `<div class="vbar"><span>${TV[ch].name}</span><span class="tr-b"><i style="--w:${s}%"></i></span><b>${fmt(s, 0)}%</b></div>`).join("")}</div></div>`;
+  h += `<div class="card"><h3>Where it comes from</h3><div class="vbars">${D.sources.map(sr =>
+    `<div class="vbar"><span>${esc(sr.name)}</span><span class="tr-b"><i style="--w:${sr.share}%"></i></span><b>${fmt(sr.share, 0)}%</b></div>`).join("")}</div>
+    ${D.edge_pct >= 10 ? `<p style="margin-top:10px">${fmt(D.edge_pct, 0)}% comes from the outer edge of the map. The model has no weather beyond it, so the edge squares stand in for air arriving from outside, and they collect that influence.</p>` : ""}</div>`;
+  const est = v.delta(D.predicted), C = S.traceCheck;
+  h += `<div class="card"><h3>Push it</h3>`;
+  if (C && C.day === k) {
+    const off = Math.abs(C.simulated - C.predicted) > 0.25 * Math.abs(C.predicted);
+    h += `<p>${esc(C.name)}.</p><div class="check"><div><small>Straight-line estimate</small><b>${sgnSig(C.predicted)} ${u}</b></div>
+      <div class="sim"><small>Full simulation</small><b>${sgnSig(C.simulated)} ${u}</b></div></div>
+      <p style="margin-top:8px">${off ? (T.var === 1 ? "Rain responds unevenly (it cannot fall below zero and builds on itself), so the full simulation differs from the straight-line estimate. Trust the simulation." : "The full simulation differs from the straight-line estimate because the response is not a straight line at this size. Trust the simulation; try a smaller change to see them agree.")
+      : "The full simulation agrees with the estimate: the trace is a faithful guide to what the model does."} The scenario is now loaded in <b style="color:var(--text)">Simulate</b> and <b style="color:var(--text)">Impact</b>.</p>`;
+  } else h += `<p>A change of ${S.tsel.size}× a typical day, shaped like this map, should change the target by about <b style="color:var(--text)">±${sig(Math.abs(est))} ${u}</b>.
+    Press <b style="color:var(--trace)">${T.var === 4 ? "Higher" : "More"}</b> or <b style="color:var(--trace)">${T.var === 4 ? "Lower" : "Less"}</b> to check it with the full simulation.</p>`;
+  h += `</div>`;
+  if (T.cells_per_day) h += `<div class="card"><h3>The dashed box</h3><p>The model passes information at most ${T.cells_per_day} squares (about ${T.cells_per_day * 110} km) a day,
+    so by day ${k + 1} nothing outside the box can matter. Measured: <b style="color:var(--trace)">${fmt(D.inside_pct, D.inside_pct > 99.95 ? 0 : 1)}%</b> of the influence is inside it.</p></div>`;
+  return h;
 }
 function lineChart(ns, ws, o = {}) {
   const Wd = 300, Hd = 120, padL = 30, padB = 18, all = [...ns.flat(), ...(ws || []).flat(), ...(o.band ? o.band.flat() : [])].filter(v => v != null && isFinite(v));
@@ -556,9 +755,10 @@ tour = new Tour([
   { target: "[data-tour=run]", title: "Run it", side: "right", body: `<p><b>Run scenario</b> simulates the changed world next to the baseline forecast. Amber always means the <b>scenario</b>; teal means the <b>baseline</b>.</p>` },
   { target: "[data-tour=views]", title: "Compare the two futures", side: "bottom", body: `<p><b>Difference</b> shows scenario minus baseline: red is more, blue is less. <b>Swipe</b> puts a slider on the map to wipe between the two worlds.</p>` },
   { target: "[data-tour=readout]", title: "The numbers that matter", side: "left", body: `<p>Key numbers for the period, each with its change against the baseline and a small trend line. Below: what changed, in plain words, and how far the change spread.</p>` },
-  { target: "[data-tour=modes]", title: "Three more workspaces", side: "bottom", body: `<p><b>Impact</b>: soil moisture and crop stress by state, IMD rain categories, floods and wind power.</p><p><b>Confidence</b>: chances from many runs. <b>Validation</b>: 11 live physics tests.</p>` },
+  { target: "[data-tour=modes]", title: "Four more workspaces", side: "bottom", body: `<p><b>Impact</b>: soil moisture and crop stress by state, IMD rain categories, floods and wind power.</p><p><b>Trace</b>: where a forecast comes from. <b>Confidence</b>: chances from many runs. <b>Validation</b>: 11 live physics tests.</p>` },
+  { target: "[data-tour=trace]", title: "Trace the source", side: "right", body: `<p>The reverse question: <b>why</b> will it rain in Mumbai on day 5? Click a place and MonsoonVerse works backwards through the model to light up the parts of today's weather that decide it.</p><p>The dashed box is the farthest a cause can be. <b>Push it</b> then tests the answer with the full simulation.</p>`, before: toMode("trace") },
   { target: "[data-tour=status]", title: "Always live", side: "bottom", body: `<p>Every map comes from a live call to the simulator; this badge shows it is connected and how long the last run took.</p>` },
-  { title: "You're ready", body: `<p>Try this: choose <b>Weaker monsoon winds</b>, press <b>Run scenario</b>, then press <b>play</b> and watch the change spread. Then open <b>Impact</b>.</p><p>Reopen this tour any time with <b>Take the tour</b>.</p>` },
+  { title: "You're ready", before: toMode("simulate"), body: `<p>Try this: choose <b>Weaker monsoon winds</b>, press <b>Run scenario</b>, then press <b>play</b> and watch the change spread. Then open <b>Impact</b>.</p><p>Reopen this tour any time with <b>Take the tour</b>.</p>` },
 ], { onEnd: () => { try { localStorage.setItem("mv-tour", "done"); } catch {} } });
 
 boot();

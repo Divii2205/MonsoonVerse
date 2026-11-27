@@ -46,6 +46,27 @@ class TwinEngine:
                 print(f"engine: {name} error {type(e).__name__}: {e}", file=sys.stderr)
         return emergency(init, steps, pert)
 
+    def sensitivity(self, init_states, doy_sincos, steps: int, variable: int, cells):
+        """d(target)/d(perturbation) for each forecast day.
+        Returns (values, gradient, typical departure per square or None, model name, cells per day)."""
+        from .sensitivity import dap_sensitivity, twin_sensitivity
+        init = np.nan_to_num(np.asarray(init_states, dtype="f4"))
+        for name, model in self.models:
+            try:
+                if model is self.dap:
+                    vals, grad, typical = dap_sensitivity(model, init, doy_sincos, steps, variable, cells)
+                    reach = 0
+                else:
+                    vals, grad, typical = twin_sensitivity(model, init, doy_sincos, steps, variable, cells)
+                    reach = int(model.config.get("blocks", 4))
+                if np.isfinite(grad).all() and np.isfinite(vals).all():
+                    return vals, grad, typical, name, reach
+            except ValueError:
+                raise
+            except Exception as e:  # fall through to the next model
+                print(f"engine: {name} sensitivity error {type(e).__name__}: {e}", file=sys.stderr)
+        raise RuntimeError("no model could compute a sensitivity")
+
 
 def emergency(init: np.ndarray, steps: int, pert=None) -> np.ndarray:
     last = init[-1].copy()

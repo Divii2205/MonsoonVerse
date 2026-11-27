@@ -20,6 +20,7 @@
     <nav class="modes" role="tablist" aria-label="Workspace" data-tour="modes">
       <button role="tab" data-mode="simulate" aria-selected="true">Simulate</button>
       <button role="tab" data-mode="impact">Impact</button>
+      <button role="tab" data-mode="trace">Trace</button>
       <button role="tab" data-mode="confidence">Confidence</button>
       <button role="tab" data-mode="validation">Validation</button>
       <span class="mode-ink" aria-hidden="true"></span>
@@ -64,6 +65,33 @@
         <input type="range" id="strength" min="0.25" max="2" step="0.25" value="1"></label>
       <button class="primary" id="run" type="button" data-tour="run" disabled>
         <span>Run scenario</span><i class="progress"></i></button>
+    </section>
+
+    <section class="block mode-only trace" data-tour="trace">
+      <h2>Trace the source</h2>
+      <p class="hint">Pick a place and a day. MonsoonVerse works backwards through the simulation to show which parts of
+        today's weather decide what happens there.</p>
+      <p class="hint strong" id="t-where">Click the map to choose a place.</p>
+      <label>What to trace
+        <select id="t-var">
+          <option value="1">Rain</option><option value="0">Temperature</option><option value="4">Pressure</option>
+          <option value="5">Moisture</option><option value="2">Wind, east–west</option><option value="3">Wind, north–south</option>
+        </select></label>
+      <label>Area <output id="t-rad-out">Small area, ≈330 km</output>
+        <input type="range" id="t-rad" min="0" max="2" step="1" value="1"></label>
+      <button class="primary" id="run-trace" type="button" disabled><span>Trace</span><i class="progress"></i></button>
+    </section>
+
+    <section class="block mode-only trace" id="push-block" hidden>
+      <h2>Push it</h2>
+      <p class="hint">Apply the change to today's weather that moves this target most for its size, then see what the
+        full simulation does with it.</p>
+      <label>Size of the change <output id="t-size-out">0.5× a typical day</output>
+        <input type="range" id="t-size" min="0.25" max="2" step="0.25" value="0.5"></label>
+      <div class="push-row">
+        <button class="primary" id="t-more" type="button"><span>More</span><i class="progress"></i></button>
+        <button class="primary" id="t-less" type="button"><span>Less</span><i class="progress"></i></button>
+      </div>
     </section>
 
     <section class="block mode-only confidence">

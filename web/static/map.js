@@ -68,10 +68,11 @@ export class MapStage {
     let h = "";
     for (const m of list || []) {
       if (m.box) { const [la0, la1, lo0, lo1] = m.box; const [x0, y0] = this.px(lo0 - .5, la1 + .5), [x1, y1] = this.px(lo1 + .5, la0 - .5);
-        h += `<rect class="${m.cls}" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="6"/>`; }
+        h += `<rect class="${m.cls}" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="6"/>`;
+        if (m.text) h += `<text class="${m.cls}-t" x="${x0 + 6}" y="${y0 + 15}">${m.text}</text>`; }
       if (m.circle) { const [la, lo, r] = m.circle; const [x, y] = this.px(lo, la); const rr = r * this.k * 1.2;
         h += `<circle class="${m.cls}" cx="${x}" cy="${y}" r="${rr}"/>`;
-        if (m.ring) h += `<circle class="ring go" cx="${x}" cy="${y}" r="${rr}" style="transform-origin:${x}px ${y}px"/>`; }
+        if (m.ring) h += `<circle class="ring go ${m.ringCls || ""}" cx="${x}" cy="${y}" r="${rr}" style="transform-origin:${x}px ${y}px"/>`; }
     }
     this.marks.innerHTML = h;
   }

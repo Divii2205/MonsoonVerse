@@ -13,6 +13,7 @@ power.
 | **Forecast** | Simulates 10–30 days ahead, day by day, for India on a ~110 km grid: temperature, rain, wind, pressure and moisture |
 | **Scenarios** | Apply a local change anywhere and watch it spread: local on day 1, then outward, like real weather |
 | **Impact** | Soil moisture and crop water stress by state, a Kharif sowing alert, IMD rain categories, heat stress, flood risk and wind-farm output |
+| **Trace** | The reverse question: click a place and a day, and see which parts of today's weather decide what happens there, worked out exactly through the model |
 | **Confidence** | Runs many slightly different simulations and gives a chance of heavy rain that has been checked against real outcomes |
 | **Validation** | 11 built-in physics checks that run live on any starting day |
 
@@ -43,12 +44,30 @@ means the **scenario**.
 |---|---|
 | **Simulate** | Rain, temperature, wind, pressure and moisture with moving wind lines. View the baseline, the scenario, the difference, or swipe between the two |
 | **Impact** | Soil moisture, crop water stress, rain against the seasonal normal (IMD categories), heat-stress days and flood risk, with a state-by-state ranking |
+| **Trace** | Click a place: a glowing map of where its weather comes from, the reachable zone, which variables matter, and a **Push it** button that tests the answer with the full simulation |
 | **Confidence** | Chance of heavy rain and of heat stress from 5–50 simulations, the spread between them, and how honest the chances are |
 | **Validation** | The 11 physics checks on the chosen day, with the region each check looks at highlighted on the map |
 
 Built-in scenarios: weaker monsoon winds over the Arabian Sea, a warmer Bay of Bengal (the two standard benchmark
 scenarios), a Rajasthan heat dome, a moisture surge over the Ganges plains, and a low-pressure area in the Bay of
 Bengal. **Design your own** lets you click the map to place any change.
+
+### Trace the source
+![Trace: where rain near Mumbai on day 5 comes from, with the reachable zone as a dashed box](docs/img/trace.png)
+
+Most forecasts answer "what will happen?". Trace answers "**why** will it happen here?". Pick rain near Mumbai on
+day 5, and MonsoonVerse works backwards through the model to measure how much a typical change in each variable, in
+each square of today's weather, would move that rain. For a monsoon-onset day the answer is clear: about 70% comes from
+the Arabian Sea to the south-west, mostly through moisture and rain already there.
+
+- **It is exact, not a guess.** The model is small and differentiable, so the whole answer comes from one backward pass
+  through it, about a second for 10 days on a CPU.
+- **It shows the model's design.** The model moves information at most 4 squares (about 440 km) a day, so by day 5
+  nothing further than about 2,200 km can matter. Trace draws that limit as a dashed box, and 100% of the influence
+  always falls inside it.
+- **It can be checked.** **Push it** applies the change that moves the target most for its size and runs the full
+  simulation. For temperature and pressure the result matches the estimate to within about 10%. Rain responds less
+  evenly, since it cannot fall below zero, and the app shows both numbers.
 
 An analyst view with the same features on one scrolling page is also included:
 `streamlit run dashboard/app.py` (run it from the repo root).
@@ -113,6 +132,18 @@ The simulator is a small HTTP service. All values are in real units.
 }
 ```
 returns `{"rollout": [steps, 6, 32, 36], "inference_ms": 142.5}`.
+
+`POST /sensitivity` (optional, used by Trace; the two endpoints above are unchanged by it)
+```json
+{
+  "init_states": "[3, 6, 32, 36]", "doy_sincos": [0.42, -0.91], "steps": 10,
+  "target": {"variable": 1, "cells": [[13, 7], [13, 8]]}
+}
+```
+returns `{"values": [steps], "gradient": [steps, 6, 32, 36], "typical": [6, 32, 36], "cells_per_day": 4, ...}`.
+`gradient[k]` is how much the mean of the target variable over the target cells on day k+1 changes per unit of change
+in each starting variable and square, in the same units as `perturbation`. `typical` is the model's typical day-to-day
+departure for each variable and square, for comparing variables fairly. Cells are `[row, column]` from the south-west.
 
 Variables, in order: temperature at 2 m (K), rain (mm/day), east–west wind (m/s), north–south wind (m/s), sea-level
 pressure (Pa), total water vapour (kg/m²). The grid covers 6.5–37.5°N and 65.5–100.5°E at 1°. `doy_sincos` is the

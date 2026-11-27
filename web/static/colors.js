@@ -13,6 +13,7 @@ export const SCALES = {
   heatchance: [[0, "#0F1E30"], [0.3, "#5A2E2A"], [0.65, "#D2642E"], [1, "#FFD28A"]],
   spread:   [[0, "#0F1E30"], [0.4, "#463A7A"], [0.75, "#9A71C9"], [1, "#EBD9FF"]],
   flood:    [[0, "#0F1E30"], [1, "#4FA3F7"]],
+  influence: [[0, "#0F1E30"], [0.3, "#22336A"], [0.6, "#5468CF"], [0.85, "#A6B7FF"], [1, "#F3F5FF"]],
 };
 export const IMD = { names: ["Large excess", "Excess", "Normal", "Deficient", "Large deficient"],
                      colors: ["#2F6FD6", "#7FB2EE", "#3A4D63", "#E39A5B", "#D9472F"] };

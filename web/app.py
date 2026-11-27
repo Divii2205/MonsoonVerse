@@ -116,9 +116,18 @@ def _normal(key, steps):
     return out, ms
 
 
-def build_shock(spec: dict | None, last: np.ndarray):
+def build_shock(spec: dict | None, last: np.ndarray, key=None, steps: int = 10):
     if not spec:
         return None, None
+    if spec.get("trace"):
+        t = spec["trace"]
+        tr = trace_core(key, steps, int(t.get("var", 1)), round(float(t.get("lat", 19)), 2),
+                        round(float(t.get("lon", 73)), 2), int(t.get("radius", 1)))
+        k = int(np.clip(int(t.get("day", 1)) - 1, 0, steps - 1))
+        sign = 1.0 if float(t.get("sign", 1)) >= 0 else -1.0
+        d = sign * nudge(tr["infl"][k], tr["typical"], float(np.clip(float(t.get("size", NUDGE_SIZE)), 0.25, 2.0)))
+        word = ("higher" if sign > 0 else "lower") if tr["var"] == 4 else ("more" if sign > 0 else "less")
+        return d.astype("f4"), f"Traced nudge: {word} {VAR_NAMES[tr['var']]} near {tr['place']}, day {k + 1}"
     if spec.get("preset"):
         d = shocks.preset(spec["preset"], last) * float(spec.get("strength", 1.0))
         name = next((p["name"] for p in PRESETS if p["id"] == spec["preset"]), spec["preset"])
@@ -130,6 +139,132 @@ def build_shock(spec: dict | None, last: np.ndarray):
     label = {"t2m": "temperature", "tp": "rain", "u10": "east–west wind", "v10": "north–south wind",
              "msl": "pressure", "tcwv": "moisture"}.get(var, var)
     return d, f"Your {label} change"
+
+
+# ---- trace the source -------------------------------------------------------------------------------------------
+VAR_NAMES = ["temperature", "rain", "east–west wind", "north–south wind", "pressure", "moisture"]
+# Influence is measured per typical day-to-day departure from normal, so variables and places compare fairly. The
+# simulator reports the model's own per-square value; if it cannot (the fallback model), this India-wide value is used
+# (std of daily departures from the normal for the date, 2005-2020): K, mm/day, m/s, m/s, Pa, kg/m2.
+ANOM_STD = np.array([1.72, 6.20, 1.51, 1.37, 281.0, 6.06], "f4")
+NUDGE_SIZE = 0.5            # the traced nudge peaks at this many typical departures
+KM_PER_CELL = 111.0
+
+
+def place_name(lat: float, lon: float) -> str:
+    """The nearest listed city if it is close, otherwise the state, sea or neighbouring country."""
+    name, (la, lo) = min(geo.CITIES.items(), key=lambda kv: (kv[1][0] - lat) ** 2 + ((kv[1][1] - lon) * 0.93) ** 2)
+    if np.hypot(la - lat, (lo - lon) * 0.93) * KM_PER_CELL < 160:
+        return name
+    return region_of(*geo.cell(lat, lon))
+
+
+def region_of(i: int, j: int) -> str:
+    """Readable name for a grid square: the Indian state, or a sea or neighbouring country (approximate)."""
+    st = GEO["cell_state"][i][j]
+    if st:
+        return st
+    lat, lon = float(geo.LAT[i]), float(geo.LON[j])
+    if not LAND[i, j]:
+        if lon < 77.5:
+            return "Arabian Sea"
+        if lat < 9.5 and lon < 80.5:
+            return "Indian Ocean"
+        return "Andaman Sea" if lon >= 94.5 and lat < 16.5 else "Bay of Bengal"
+    if lat < 10.5 and 79.0 <= lon <= 82.5:
+        return "Sri Lanka"
+    if lon < 75.5:
+        return "Pakistan"
+    if lon >= 92.5 and lat < 28.5:
+        return "Myanmar"
+    if 88.0 <= lon < 92.5 and lat < 26.8:
+        return "Bangladesh"
+    if lat >= 30.5 or (lon >= 88.0 and lat >= 26.8):
+        return "Tibet and the Himalaya"
+    if 80.0 <= lon < 88.5 and 26.0 <= lat < 30.5:
+        return "Nepal"
+    return "Neighbouring land"
+
+
+REGIONS = [[region_of(i, j) for j in range(36)] for i in range(32)]
+EDGE = np.zeros((32, 36), bool)             # the outermost squares stand in for weather arriving from off the map
+EDGE[0, :] = EDGE[-1, :] = EDGE[:, 0] = EDGE[:, -1] = True
+
+
+def target_cells(lat: float, lon: float, radius: int):
+    ci, cj = geo.cell(lat, lon)
+    cells = [(i, j) for i in range(max(0, ci - radius), min(32, ci + radius + 1))
+             for j in range(max(0, cj - radius), min(36, cj + radius + 1))
+             if (i - ci) ** 2 + (j - cj) ** 2 <= radius ** 2 + 0.5]
+    return ci, cj, cells
+
+
+def nudge(infl_k: np.ndarray, typical: np.ndarray, size: float) -> np.ndarray:
+    """The change that moves the target most for its size: proportional to each square's influence, peaking at `size`
+    typical departures. infl_k [6,32,36] = gradient x typical."""
+    peak = float(np.abs(infl_k).max())
+    if peak <= 0:
+        return np.zeros_like(infl_k)
+    return size * typical * infl_k / peak
+
+
+@lru_cache(maxsize=24)
+def trace_core(key, steps: int, var: int, lat: float, lon: float, radius: int):
+    init, doy, label = start_state(*key)
+    ci, cj, cells = target_cells(lat, lon, radius)
+    vals, grad, typical, per_day, ms = client.sensitivity(init, geo.sincos(doy), steps, var, cells)
+    if typical is None:
+        typical = np.broadcast_to(ANOM_STD[:, None, None], (6, 32, 36)).astype("f4")
+    infl = grad * typical[None]                      # target change for a typical departure of each variable, per square
+    return {"vals": vals, "grad": grad, "infl": infl, "typical": typical, "per_day": per_day, "ms": ms, "cells": cells, "ci": ci, "cj": cj,
+            "var": var, "place": place_name(lat, lon), "label": label}
+
+
+def _compass(dx, dy):
+    if np.hypot(dx, dy) < 0.6:
+        return ""
+    names = ["east", "northeast", "north", "northwest", "west", "southwest", "south", "southeast"]
+    return names[int(np.round(np.degrees(np.arctan2(dy, dx)) / 45.0)) % 8]
+
+
+def trace_summary(tr, size: float):
+    infl, cells, per_day = tr["infl"], tr["cells"], tr["per_day"]
+    ii, jj = np.meshgrid(np.arange(32), np.arange(36), indexing="ij")
+    tm = np.zeros((32, 36), bool)
+    dist = np.full((32, 36), 99)                     # grid squares (Chebyshev) from the nearest target square
+    for i, j in cells:
+        tm[i, j] = True
+        dist = np.minimum(dist, np.maximum(abs(ii - i), abs(jj - j)))
+    lat0 = float(np.mean([geo.LAT[i] for i, _ in cells])); lon0 = float(np.mean([geo.LON[j] for _, j in cells]))
+    kx = np.cos(np.deg2rad(lat0))
+    days = []
+    for k in range(infl.shape[0]):
+        a = np.abs(infl[k])
+        mag = a.sum(0)
+        tot = float(mag.sum())
+        if tot <= 0:
+            days.append(None)
+            continue
+        by_reg = {}
+        for i, j in zip(*np.nonzero(mag > 1e-3 * mag.max())):
+            by_reg[REGIONS[i][j]] = by_reg.get(REGIONS[i][j], 0.0) + float(mag[i, j])
+        w = mag / tot
+        dy = float((w * (geo.LAT[:, None] - lat0)).sum()); dx = float((w * (geo.LON[None, :] - lon0)).sum()) * kx
+        reach = per_day * (k + 1)
+        p = nudge(infl[k], tr["typical"], size)
+        days.append({
+            "shares": (a.sum((1, 2)) / tot * 100).tolist(),
+            "sources": [{"name": n, "share": v / tot * 100} for n, v in sorted(by_reg.items(), key=lambda kv: -kv[1])[:5]],
+            "centre_km": float(np.hypot(dx, dy) * KM_PER_CELL), "centre_dir": _compass(dx, dy),
+            "local_pct": float(mag[tm].sum() / tot * 100),
+            "edge_pct": float(mag[EDGE].sum() / tot * 100),
+            "reach_cells": reach,
+            "inside_pct": float(mag[dist <= reach].sum() / tot * 100) if reach else 100.0,
+            "farthest_km": float(dist[mag > 1e-6 * mag.max()].max() * KM_PER_CELL),
+            "predicted": float((tr["grad"][k] * p).sum()),
+            "nudge_peak": [float(np.abs(p[c]).max()) for c in range(6)],
+        })
+    return days
 
 
 def world_summary(roll, init, doy, clim_fut):
@@ -190,6 +325,17 @@ class RunReq(BaseModel):
     shock: dict | None = None
 
 
+class TraceReq(BaseModel):
+    case: int | None = 0
+    date: str | None = None
+    steps: int = 10
+    var: int = 1
+    lat: float = 19.0
+    lon: float = 73.0
+    radius: int = 1
+    size: float = NUDGE_SIZE
+
+
 class EnsReq(BaseModel):
     case: int | None = 0
     date: str | None = None
@@ -246,7 +392,7 @@ def run(req: RunReq):
     except Exception as e:  # noqa: BLE001
         raise HTTPException(503, f"The simulator did not answer at {client.BASE}: {type(e).__name__}")
     clim_fut = CLIM[geo.future_slots(sc, steps)]
-    delta, shock_name = build_shock(req.shock, init[-1])
+    delta, shock_name = build_shock(req.shock, init[-1], key, steps)
     out = {"label": label, "doy": doy, "steps": steps,
            "dates": [geo.day_label(doy + k) for k in range(-2, steps + 1)],
            "init": b64(init), "normal": b64(prime), "normal_ms": prime_ms,
@@ -286,6 +432,25 @@ def run_ensemble(req: EnsReq):
                       "rain_lo": [float(np.percentile([(m[1] * w).sum() / w.sum() for m in ens[:, k]], 10)) for k in range(steps)],
                       "rain_hi": [float(np.percentile([(m[1] * w).sum() / w.sum() for m in ens[:, k]], 90)) for k in range(steps)]},
             "ms": (time.perf_counter() - t0) * 1000}
+
+
+@app.post("/api/trace")
+def run_trace(req: TraceReq):
+    steps = int(np.clip(req.steps, 1, 30)); var = int(np.clip(req.var, 0, 5)); radius = int(np.clip(req.radius, 0, 3))
+    size = float(np.clip(req.size, 0.25, 2.0))
+    if not (6.0 <= req.lat <= 38.0 and 65.0 <= req.lon <= 101.0):
+        raise HTTPException(400, "Pick a point inside the map.")
+    t0 = time.perf_counter()
+    try:
+        tr = trace_core((req.case, req.date), steps, var, round(req.lat, 2), round(req.lon, 2), radius)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"The simulator could not trace this ({type(e).__name__}). Is it running at {client.BASE}?")
+    return {"var": var, "var_name": VAR_NAMES[var], "place": tr["place"], "cells": tr["cells"],
+            "centre": [tr["ci"], tr["cj"]], "steps": steps, "cells_per_day": tr["per_day"], "size": size,
+            "values": tr["vals"].tolist(), "influence": b64(tr["infl"]),
+            "days": trace_summary(tr, size), "server_ms": tr["ms"], "ms": (time.perf_counter() - t0) * 1000}
 
 
 @app.post("/api/physics")
